@@ -1,7 +1,7 @@
 ---
 title: How Precision Agriculture Can Help Ghanaian Farmers Grow More with Less
 slug: how-precision-agriculture-can-help-ghanaian-farmers-grow-more-with-less
-date: 2026-11-29 22:50
+date: 2026-11-28 12:30
 category: farmers
 author: cryochain-team
 tags:
