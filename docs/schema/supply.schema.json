@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cryochain.co/schema/supply.v1.json",
+  "title": "CryoChain public supply data, Revision 1.0",
+  "description": "The data object inside a signed supply envelope. Written from what supply-map.html (loadAppData and normLot) reads. The page ignores any field not listed here. Public rows are one per country, region, product and grade, never one per farm or lot.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["lots", "regions", "source", "updated_at"],
+  "properties": {
+    "lots": { "type": "array", "maxItems": 5000, "items": { "$ref": "#/$defs/lot" } },
+    "regions": { "type": "array", "maxItems": 300, "items": { "$ref": "#/$defs/region" } },
+    "hubs": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/hub" } },
+    "sample": {
+      "type": "array",
+      "description": "Sections that still hold sample rows, so the page can mark them Sample. Needs a page change in SM10.",
+      "items": { "enum": ["lots", "regions", "hubs", "need", "briefs"] }
+    },
+    "source": { "type": "string", "maxLength": 60 },
+    "updated_at": { "type": "string", "maxLength": 40 }
+  },
+  "$defs": {
+    "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+    "lot": {
+      "type": "object", "additionalProperties": false,
+      "required": ["product", "country", "region", "grade", "tons", "farmers"],
+      "properties": {
+        "product": { "type": "string", "maxLength": 80, "description": "Catalog product name. SM2 maps app products to the map catalog." },
+        "country": { "$ref": "#/$defs/country" },
+        "region": { "type": "string", "maxLength": 40 },
+        "grade": { "enum": ["A", "B"] },
+        "tons": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "farmers": { "type": "integer", "minimum": 3, "description": "Distinct farmers behind the row. Rows below 3 are not sent." },
+        "harvest": { "type": ["array", "string", "null"], "description": "[first month, last month] as numbers 1 to 12, or text such as Mar to Jun" },
+        "price_usd_kg": { "type": ["number", "null"], "minimum": 0 },
+        "pesticides": { "type": "array", "items": { "type": "string", "maxLength": 40 } },
+        "organic": { "type": ["boolean", "null"] },
+        "lab_tested": { "type": ["boolean", "null"] },
+        "certifications": { "type": "array", "items": { "type": "string", "maxLength": 40 } },
+        "cold_pickup_ready": { "type": ["boolean", "null"] },
+        "farm_gps": { "type": ["boolean", "null"] },
+        "loss_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+      }
+    },
+    "region": {
+      "type": "object", "additionalProperties": false, "required": ["country", "name", "lat", "lon"],
+      "properties": {
+        "country": { "$ref": "#/$defs/country" },
+        "name": { "type": "string", "maxLength": 40 },
+        "lat": { "type": "number", "minimum": -5, "maximum": 35 },
+        "lon": { "type": "number", "minimum": -35, "maximum": 30 },
+        "farmers": { "type": "integer", "minimum": 3 },
+        "cold_hubs": { "type": "integer", "minimum": 0 },
+        "notes": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "hub": {
+      "type": "object", "additionalProperties": false, "required": ["name", "country"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 60 },
+        "country": { "$ref": "#/$defs/country" },
+        "region": { "type": "string", "maxLength": 40 },
+        "lat": { "type": ["number", "null"], "minimum": -5, "maximum": 35 },
+        "lon": { "type": ["number", "null"], "minimum": -35, "maximum": 30 },
+        "capacity_tons": { "type": ["number", "null"], "minimum": 0 },
+        "temp_range": { "type": ["string", "null"], "maxLength": 20 },
+        "status": { "type": ["string", "null"], "maxLength": 20 }
+      }
+    }
+  }
+}
