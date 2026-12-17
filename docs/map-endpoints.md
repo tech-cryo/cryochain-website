@@ -22,13 +22,15 @@ Headers: `x-landing-ts` (unix seconds) and `x-landing-sig` = lowercase hex HMAC-
 
 ```
 GET
-<URL path of the call, for example /functions/v1/landing-feed/fleet>
+/<route>        (/supply or /fleet)
 <x-landing-ts>
 ```
 
+The route is only the last part of the URL, not the full path. The platform puts its own prefix in front of the function name (`/functions/v1/landing-feed/...`), and that prefix must not matter.
+
 The app rejects timestamps more than 60 seconds old or ahead. Routes are `<LANDING_FEED_URL>/supply` and `<LANDING_FEED_URL>/fleet`. The app answers with the `data` object of `docs/supply-map-contract.md`. Redirects are refused.
 
-The issue text says "method + path + ts" without a separator. A newline between the parts is used here so the parts cannot run into each other. Both sides must use the same text.
+The issue text says "method + path + ts" without a separator. A newline between the parts is used here so the parts cannot run into each other. The app side is `supabase/functions/landing-feed/handler.ts` (SEN-161) and must use exactly this text.
 
 ## Caching
 

@@ -131,8 +131,8 @@ test("calls to the app carry a correct signature, timestamp and path", async () 
   await callLandingFeed("fleet", { env: baseEnv, fetchImpl, nowMs: 1700000000000 });
   assert.equal(seen.url.pathname, "/functions/v1/landing-feed/fleet");
   assert.equal(seen.opts.headers["x-landing-ts"], "1700000000");
-  assert.equal(seen.opts.headers["x-landing-sig"], signCall("super-secret-value", "GET", "/functions/v1/landing-feed/fleet", "1700000000"));
-  assert.notEqual(signCall("super-secret-value", "GET", "/functions/v1/landing-feed/supply", "1700000000"), seen.opts.headers["x-landing-sig"]);
+  assert.equal(seen.opts.headers["x-landing-sig"], signCall("super-secret-value", "GET", "fleet", "1700000000"));
+  assert.notEqual(signCall("super-secret-value", "GET", "supply", "1700000000"), seen.opts.headers["x-landing-sig"]);
   assert.equal(seen.opts.redirect, "error");
 });
 
