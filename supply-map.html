@@ -550,10 +550,10 @@ footer a{color:var(--accent)}
       </div>
       <div id="synOut" aria-live="polite"></div>
       <div class="claude" id="claudeBox" hidden>
-        <h3>Go deeper with Claude</h3>
+        <h3>Go deeper with AI</h3>
         <p class="hint" id="claudeHint"></p>
         <div class="row" style="margin-top:8px">
-          <button class="btn" id="askClaude">Ask Claude</button>
+          <button class="btn" id="askClaude">Ask AI</button>
           <button class="btn ghost" id="copyBrief">Copy brief</button>
           <button class="btn ghost" id="dlJson">Download data</button>
         </div>
@@ -599,12 +599,12 @@ window.CRYOCHAIN_CONFIG = {
 <div class="toast" id="toast" role="status"></div>
 
 <script>
-/* CryoChain edits to the client page. SEN-158: libraries from this site. SEN-163: real supply feed, Sample tags, no data states (search this file for l.nd, SAMPLE_BASE, nv(, smp). SEN-164: real trucks (search for connectFleet, badT, fmtT, FLEET.stale). SEN-165: Claude panel (search for askClaude, claudeProblem, claudeWaitFor, claudeNote). */
+/* CryoChain edits to the client page. SEN-158: libraries from this site. SEN-163: real supply feed, Sample tags, no data states (search this file for l.nd, SAMPLE_BASE, nv(, smp). SEN-164: real trucks (search for connectFleet, badT, fmtT, FLEET.stale). SEN-165: AI panel, now served by the Groq bridge (search for askClaude, claudeProblem, claudeWaitFor, claudeNote). */
 var KEYS = {}; /* Public signing keys from scripts/make-keys.mjs, for example { "k2026-12": { kty: "EC", crv: "P-256", x: "...", y: "..." } }. Empty means sample data only. */
 window.CRYOCHAIN_CONFIG = {
   libs: { xlsx: "/vendor/xlsx.full.min.js", jspdf: "/vendor/jspdf.umd.min.js" },
   llmEndpoint: "/api/ai/messages",
-  model: "claude-sonnet-5-5",
+  model: "openai/gpt-oss-120b",
   keys: KEYS,
   audienceHost: location.host,
   appFeed: Object.keys(KEYS).length ? { url: "/api/map/feed", refreshSeconds: 300 } : undefined,
@@ -1538,7 +1538,7 @@ function build(){
     renderOpportunities(lastOpp);
     $('#stripe').classList.remove('run');btn.disabled=false;
     $('#claudeBox').hidden=false;
-    $('#claudeHint').textContent=CFG.llmEndpoint?'Claude reads this view and the ranked lines, then writes a fuller business case.':'Copy the brief and paste it into Claude for a fuller business case. Connect an endpoint below to run it here.';
+    $('#claudeHint').textContent=CFG.llmEndpoint?'The AI reads this view and the ranked lines, then writes a fuller business case.':'Copy the brief and paste it into an AI assistant for a fuller business case. Connect an endpoint below to run it here.';
     $('#askClaude').hidden=!CFG.llmEndpoint;
   },RM?0:650);
 }
@@ -1561,7 +1561,7 @@ function oppForBrief(o){
     export_lines:o.exports.map(function(x){return {product:x.name,tons:Math.round(x.t),tons_meeting_eu_rules:Math.round(x.eu),tons_meeting_us_rules:Math.round(x.us),grade_a_share:+x.aS.toFixed(2),farm_gate_value_usd:Math.round(x.val)}})};
 }
 function brief(){
-  var sys='You are a market analyst for CryoChain, a company that stores, moves and tracks fresh food from West African farms to buyers under cold chain. Use only the data provided and say when a figure is sample data. Write for '+LENS_AUDIENCE[S.lens]+'. Identify concrete business opportunities where West African supply matches a food need in the reader’s market. Cover volumes, grades, pesticide compliance for the US and EU, seasonality, cold chain handling and the route to port. For governments, cover food security, farmer incomes, jobs and export earnings. Flag checks the reader must make, such as crop specific residue limits, approved country lists for meat, dairy, eggs and fish, the market access alerts, and corridor security in the country briefs. Treat country briefs as sourced facts and lots as sample data unless data_status says live. Use plain US English, short sentences, and no dashes as punctuation. Address the reader as you. End with three next steps.';
+  var sys='You are a market analyst for CryoChain, a company that stores, moves and tracks fresh food from West African farms to buyers under cold chain. Use only the data provided and say when a figure is sample data. Use short paragraphs and bullet lists. Do not use tables, because the page cannot show them. Write for '+LENS_AUDIENCE[S.lens]+'. Identify concrete business opportunities where West African supply matches a food need in the reader’s market. Cover volumes, grades, pesticide compliance for the US and EU, seasonality, cold chain handling and the route to port. For governments, cover food security, farmer incomes, jobs and export earnings. Flag checks the reader must make, such as crop specific residue limits, approved country lists for meat, dairy, eggs and fish, the market access alerts, and corridor security in the country briefs. Treat country briefs as sourced facts and lots as sample data unless data_status says live. Use plain US English, short sentences, and no dashes as punctuation. Address the reader as you. End with three next steps.';
   var ctx={fleet:fleetSummary(),current_view:viewSummary(),opportunity_synopsis:oppForBrief(lastOpp),country_briefs:Object.keys(BRIEFS).filter(function(c){return inScope(c)}).map(function(c){var B=BRIEFS[c];return {country:COUNTRIES[c].n,facts:B.facts,food_security:B.food,routes_and_trade:B.logistics,sources:B.src.map(function(k){return SRC[k][0]+' '+SRC[k][1]})}}),market_access_alerts:ACCESS.map(function(a){return {country:COUNTRIES[a.c].n,product:a.p,market:a.m==='*'?'any':a.m,status:a.s,note:a.note,source:SRC[a.src][1]}}),pesticide_reference:PESTICIDES.map(function(x){return {substance:x.n,type:x.t,us:x.us===1?'accepted':x.us===2?'limited to a few crops':'not accepted',eu:x.eu===1?'accepted':'not accepted'}})};
   return {system:sys,user:'Here is my current CryoChain supply view and synopsis. Write a business opportunity brief.\n\n'+JSON.stringify(ctx,null,1)};
 }
@@ -1572,19 +1572,19 @@ var CLAUDE_MAX_BYTES=120000, claudeWait=null;
 function claudeProblem(e){
   if(e.status===429)return 'You have reached the limit of 10 questions a minute. Try again in '+(e.retry||10)+' seconds.';
   if(e.status===503&&e.code==='daily_cap')return 'The helper is resting for today. Please come back tomorrow.';
-  return 'Claude could not answer right now. Please try again.';
+  return 'The AI helper could not answer right now. Please try again.';
 }
 function claudeWaitFor(btn,sec){
   clearInterval(claudeWait);var end=Date.now()+sec*1000;btn.disabled=true;
   claudeWait=setInterval(function(){var left=Math.ceil((end-Date.now())/1000);
-    if(left<=0){clearInterval(claudeWait);claudeWait=null;btn.disabled=false;btn.textContent='Ask Claude';return}
+    if(left<=0){clearInterval(claudeWait);claudeWait=null;btn.disabled=false;btn.textContent='Ask AI';return}
     btn.textContent='Wait '+left+' s'},250);
 }
 function askClaude(){
   var b=brief(), out=$('#claudeOut'), btn=$('#askClaude');
   var body=JSON.stringify({model:CFG.model,max_tokens:CFG.maxTokens,system:b.system,messages:[{role:'user',content:b.user}]});
-  if(body.length>CLAUDE_MAX_BYTES){out.innerHTML='<p class="hint">This view is too large to send to Claude. Narrow the filters and try again, or use Copy brief.</p>';return}
-  btn.disabled=true;$('#stripe').classList.add('run');out.innerHTML='<p class="hint">Claude is reading your view…</p>';
+  if(body.length>CLAUDE_MAX_BYTES){out.innerHTML='<p class="hint">This view is too large to send to the AI helper. Narrow the filters and try again, or use Copy brief.</p>';return}
+  btn.disabled=true;$('#stripe').classList.add('run');out.innerHTML='<p class="hint">The AI is reading your view…</p>';
   fetch(CFG.llmEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:body})
   .then(function(r){
     if(r.ok)return r.json();
@@ -1595,7 +1595,7 @@ function askClaude(){
   .then(function(){if(!claudeWait)btn.disabled=false;$('#stripe').classList.remove('run')});
 }
 function copyBrief(){var b=brief();var text=b.system+'\n\n'+b.user;
-  var done=function(){toast('Brief copied. Paste it into Claude.')};
+  var done=function(){toast('Brief copied. Paste it into an AI assistant.')};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(done,function(){fallbackCopy(text);done()});else{fallbackCopy(text);done()}}
 function fallbackCopy(t){var ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
 
