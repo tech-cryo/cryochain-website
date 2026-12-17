@@ -604,7 +604,7 @@ var KEYS = {}; /* Public signing keys from scripts/make-keys.mjs, for example { 
 window.CRYOCHAIN_CONFIG = {
   libs: { xlsx: "/vendor/xlsx.full.min.js", jspdf: "/vendor/jspdf.umd.min.js" },
   llmEndpoint: "/api/ai/messages",
-  model: "openai/gpt-oss-120b",
+  model: "default",
   keys: KEYS,
   audienceHost: location.host,
   appFeed: Object.keys(KEYS).length ? { url: "/api/map/feed", refreshSeconds: 300 } : undefined,

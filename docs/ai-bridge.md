@@ -1,6 +1,6 @@
 # AI bridge (SEN-160)
 
-`POST /api/ai/messages` (`api/ai/messages.js`). The browser never calls the AI provider. Only this function holds `GROQ_API_KEY`. The provider is Groq (an OpenAI compatible API, `https://api.groq.com/openai/v1/chat/completions`). The file `api/ai/messages.js` translates between the simple shape the page uses and the provider's shape, so the page does not care which provider is behind it.
+`POST /api/ai/messages` (`api/ai/messages.js`). The browser never calls the AI provider. Only this function holds `GROQ_API_KEY`. The provider is chosen by `AI_PROVIDER`: `groq` (default, an OpenAI compatible API at `https://api.groq.com/openai/v1/chat/completions`, key `GROQ_API_KEY`) or `anthropic` (Claude Messages API, key `ANTHROPIC_API_KEY`). The page asks for the model `default`, and the server turns that into `AI_DEFAULT_MODEL` or the first model on the allowlist, so switching provider is a settings change only. The file `api/ai/messages.js` translates between the simple shape the page uses and the provider's shape, so the page does not care which provider is behind it.
 
 Request the page sends: `{ model, max_tokens, system, messages: [{ role: "user", content: "<text>" }] }`. The server sends the provider `messages` with the system text first, and `max_completion_tokens` set to the capped value.
 Reply: `{ content: [{ type: "text", text }], stop_reason, model }`. `stop_reason` is `max_tokens` when the answer was cut off.

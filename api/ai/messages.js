@@ -6,16 +6,23 @@
 import { limit as defaultLimit, getBackend, visitorKey } from "../_lib/ratelimit.js";
 
 const HARD_MAX_TOKENS = 2000;
-const DEFAULT_MODELS = "openai/gpt-oss-120b,openai/gpt-oss-20b";
+// AI_PROVIDER picks the provider: groq (default) or anthropic. The page sends model "default", and the server turns that
+// into AI_DEFAULT_MODEL (or the first model on the allowlist), so changing provider is a settings change, not a page change.
+const DEFAULT_MODELS = { groq: "openai/gpt-oss-120b,openai/gpt-oss-20b", anthropic: "claude-sonnet-5-5,claude-opus-5-5" };
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 const MAX_MESSAGES = 20;
 const MAX_SYSTEM_CHARS = 16000;
 
 const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
 
 function settings(env) {
+  const provider = String(env.AI_PROVIDER || "groq").toLowerCase() === "anthropic" ? "anthropic" : "groq";
+  const list = String(env.AI_MODEL_ALLOWLIST || DEFAULT_MODELS[provider]).split(",").map((s) => s.trim()).filter(Boolean);
   return {
-    models: new Set(String(env.AI_MODEL_ALLOWLIST || DEFAULT_MODELS).split(",").map((s) => s.trim()).filter(Boolean)),
+    provider,
+    models: new Set(list),
+    defaultModel: list.includes(String(env.AI_DEFAULT_MODEL || "")) ? env.AI_DEFAULT_MODEL : list[0],
     maxBody: num(env.AI_MAX_BODY_BYTES, 131072),
     dailyCap: num(env.AI_DAILY_CAP, 2000),
     allowedHosts: String(env.ALLOWED_HOSTS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
@@ -56,9 +63,10 @@ async function readBody(req, maxBytes) {
 }
 
 // Build the upstream request from scratch. Unknown fields (tools, tool_choice, stream, temperature, metadata, ...) are dropped.
-export function buildUpstream(body, models, maxBodyChars) {
+export function buildUpstream(body, models, maxBodyChars, defaultModel) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "Send a JSON object." };
-  if (typeof body.model !== "string" || !models.has(body.model)) return { error: "That model is not available." };
+  const model = body.model === "default" ? defaultModel : body.model;
+  if (typeof model !== "string" || !models.has(model)) return { error: "That model is not available." };
   const msgs = body.messages;
   if (!Array.isArray(msgs) || msgs.length < 1 || msgs.length > MAX_MESSAGES) return { error: "Send between 1 and 20 messages." };
   let chars = 0;
@@ -72,7 +80,7 @@ export function buildUpstream(body, models, maxBodyChars) {
   }
   if (messages[0].role !== "user" || messages[messages.length - 1].role !== "user") return { error: "The first and last message must be from the user." };
   if (chars > maxBodyChars) return { error: "The question is too long." };
-  const out = { model: body.model, max_tokens: Math.min(num(body.max_tokens, HARD_MAX_TOKENS), HARD_MAX_TOKENS), messages };
+  const out = { model, max_tokens: Math.min(num(body.max_tokens, HARD_MAX_TOKENS), HARD_MAX_TOKENS), messages };
   if (body.system !== undefined) {
     if (typeof body.system !== "string" || body.system.length > MAX_SYSTEM_CHARS) return { error: "The instructions are not valid." };
     out.system = body.system;
@@ -124,6 +132,41 @@ export function createGroqClient({ apiKey, fetchImpl = fetch, url = GROQ_URL, ti
   };
 }
 
+// Anthropic Messages API. Same job as the Groq client: build the request from scratch and return the simple shape.
+export function createAnthropicClient({ apiKey, fetchImpl = fetch, url = ANTHROPIC_URL, timeoutMs = 50000 } = {}) {
+  return {
+    async chat(p) {
+      if (!apiKey) throw new Error("The AI key is not configured.");
+      const body = { model: p.model, max_tokens: p.max_tokens, messages: p.messages, ...(p.system ? { system: p.system } : {}) };
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), timeoutMs);
+      try {
+        const r = await fetchImpl(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+          body: JSON.stringify(body),
+          signal: ctl.signal,
+          redirect: "error",
+        });
+        if (!r.ok) {
+          const wait = Math.ceil(Number(r.headers?.get?.("retry-after")) || 0);
+          throw Object.assign(new Error(`The AI provider answered ${r.status}.`), { status: r.status, retryAfter: wait });
+        }
+        const d = await r.json();
+        const content = (d.content || []).filter((b) => b.type === "text" && b.text).map((b) => ({ type: "text", text: b.text }));
+        return {
+          content,
+          stop_reason: d.stop_reason === "max_tokens" ? "max_tokens" : "end_turn",
+          model: d.model || p.model,
+          usage: { input_tokens: d.usage?.input_tokens ?? null, output_tokens: d.usage?.output_tokens ?? null },
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+
 export function createHandler({ env = process.env, limit = defaultLimit, client, dailyCheck, log = (l) => console.log(JSON.stringify(l)) } = {}) {
   let sdk = client;
   return async function handler(req, res) {
@@ -147,7 +190,7 @@ export function createHandler({ env = process.env, limit = defaultLimit, client,
       body = r.data;
     } catch { fail(res, 400, "That request is not valid."); return done(400); }
 
-    const built = buildUpstream(body, cfg.models, cfg.maxBody);
+    const built = buildUpstream(body, cfg.models, cfg.maxBody, cfg.defaultModel);
     if (built.error) { fail(res, 400, built.error); return done(400); }
 
     // Daily cost guard across all visitors.
@@ -162,7 +205,7 @@ export function createHandler({ env = process.env, limit = defaultLimit, client,
     }
 
     try {
-      sdk ||= createGroqClient({ apiKey: env.GROQ_API_KEY });
+      sdk ||= cfg.provider === "anthropic" ? createAnthropicClient({ apiKey: env.ANTHROPIC_API_KEY }) : createGroqClient({ apiKey: env.GROQ_API_KEY });
       const msg = await sdk.chat(built.upstream);
       // Return only text and the stop reason, never the raw upstream body.
       const content = (msg.content || []).filter((b) => b.type === "text" && b.text).map((b) => ({ type: "text", text: b.text }));
