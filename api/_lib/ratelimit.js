@@ -91,6 +91,10 @@ function pickBackend() {
   return defaultBackend;
 }
 
+// Shared helpers for endpoints that need the same store (for example a daily cap) or a hashed visitor id for logs.
+export const getBackend = () => pickBackend();
+export const visitorKey = (req) => hash(ipGroup(clientIp(req)));
+
 export function createLimiter({ backend, log = console.error } = {}) {
   return async function limit(req, res, opts = {}) {
     const cfg = { ...(LIMITS[opts.name] || {}), ...opts };
