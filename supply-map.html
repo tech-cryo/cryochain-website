@@ -598,13 +598,15 @@ window.CRYOCHAIN_CONFIG = {
 <div class="toast" id="toast" role="status"></div>
 
 <script>
-/* CryoChain edits to the client page. SEN-158: libraries from this site. SEN-163: real supply feed, Sample tags, no data states (search this file for l.nd, SAMPLE_BASE, nv(, smp). Fleet and Claude settings come in later issues. */
+/* CryoChain edits to the client page. SEN-158: libraries from this site. SEN-163: real supply feed, Sample tags, no data states (search this file for l.nd, SAMPLE_BASE, nv(, smp). SEN-164: real trucks (search for connectFleet, badT, fmtT, FLEET.stale). Claude settings come in a later issue. */
 var KEYS = {}; /* Public signing keys from scripts/make-keys.mjs, for example { "k2026-12": { kty: "EC", crv: "P-256", x: "...", y: "..." } }. Empty means sample data only. */
 window.CRYOCHAIN_CONFIG = {
   libs: { xlsx: "/vendor/xlsx.full.min.js", jspdf: "/vendor/jspdf.umd.min.js" },
   keys: KEYS,
   audienceHost: location.host,
-  appFeed: Object.keys(KEYS).length ? { url: "/api/map/feed", refreshSeconds: 300 } : undefined
+  appFeed: Object.keys(KEYS).length ? { url: "/api/map/feed", refreshSeconds: 300 } : undefined,
+  fleetFeed: Object.keys(KEYS).length ? { url: "/api/map/fleet", refreshSeconds: 20 } : undefined,
+  sampleFleet: Object.keys(KEYS).length ? false : undefined
 };
 </script>
 <script>
@@ -1842,6 +1844,7 @@ function cleanFleet(d){
 var FLEET={trucks:[],jobs:[],status:'off',updated:null,verified:false,source:''}, FLEET_SHOW={scheduled:true,picked_up:true,in_transit:true,delivered:false,exception:true}, FLEET_FOCUS=null, BOOKED={}, fleetTimer=null, fleetAnim=null;
 function setFleet(clean,status,source,verified){
   FLEET.trucks=clean.trucks;FLEET.jobs=clean.jobs;FLEET.status=status;FLEET.source=source||'';FLEET.verified=!!verified;FLEET.updated=new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+  var badT={};FLEET.trucks.forEach(function(t){if(!t.tempOk)badT[t.id]=1});FLEET.jobs.forEach(function(j){if(j.truck&&badT[j.truck]&&(j.status==='picked_up'||j.status==='in_transit'))j.status='exception'});
   BOOKED={};FLEET.jobs.forEach(function(j){if(j.lot&&j.status!=='delivered')BOOKED[j.lot]=j.truck||j.id});
   if(FLEET_FOCUS&&!FLEET.trucks.some(function(t){return t.id===FLEET_FOCUS}))FLEET_FOCUS=null;
   renderMap();renderLots(curLots);emit('fleet',{trucks:FLEET.trucks.length,jobs:FLEET.jobs.length,status:status});
@@ -1854,8 +1857,20 @@ function loadFleetEnvelope(env){
 function loadFleetTrusted(d){stopSampleMotion();setFleet(cleanFleet(d),'live','this page',false);return {trucks:FLEET.trucks.length,jobs:FLEET.jobs.length}}
 function connectFleet(opts){
   opts=opts||{};if(!opts.url)return Promise.reject(new Error('Give the fleet feed url.'));
-  function pull(){return fetch(opts.url,{headers:opts.headers||{},credentials:opts.credentials||'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('The fleet feed returned '+r.status+'.');return r.json()}).then(loadFleetEnvelope).catch(function(e){emit('error',{kind:'fleet',message:e.message})})}
-  clearInterval(fleetTimer);fleetTimer=setInterval(pull,Math.max(10,+opts.refreshSeconds||20)*1000);return pull();
+  var base=Math.max(10,+opts.refreshSeconds||20)*1000, delay=base, paused=false;
+  if(FLEET.status==='off'){FLEET.loading=true;renderFleetBar()}
+  function pull(){return fetch(opts.url,{headers:opts.headers||{},credentials:opts.credentials||'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('The fleet feed returned '+r.status+'.');return r.json()}).then(loadFleetEnvelope).catch(function(e){emit('error',{kind:'fleet',message:e.message});return null})}
+  function next(){clearTimeout(fleetTimer);fleetTimer=setTimeout(tick,delay)}
+  function tick(){
+    if(document.hidden){paused=true;return}
+    pull().then(function(ok){
+      if(ok){delay=base;FLEET.stale=false;FLEET.loading=false;FLEET.failed=false}
+      else{delay=Math.min(delay*2,300000);FLEET.stale=FLEET.status==='live';FLEET.loading=false;FLEET.failed=FLEET.status==='off'}
+      renderFleetBar();next()});
+  }
+  document.addEventListener('visibilitychange',function(){if(!document.hidden&&paused){paused=false;clearTimeout(fleetTimer);tick()}});
+  tick();
+  return Promise.resolve();
 }
 
 /* ---------- Sample fleet for the demo ---------- */
@@ -1930,10 +1945,11 @@ function renderFleet(){
 function moveTrucks(){$$('#fleetG .trk').forEach(function(el){var t=FLEET.trucks.find(function(x){return x.id===el.getAttribute('data-truck')});if(!t)return;var tj=FLEET.jobs.filter(function(j){return j.truck===t.id&&jobVisible(j)});var xy=truckPos(t,tj);if(xy)el.style.transform='translate('+xy[0].toFixed(1)+'px,'+xy[1].toFixed(1)+'px)'})}
 function renderFleetBar(jobs){
   var bar=$('#fleetInfo');if(!bar)return;
-  if(FLEET.status==='off'){bar.innerHTML='No fleet connected.';return}
+  if(FLEET.status==='off'){bar.textContent=FLEET.failed?'Trucks are not available right now. The page keeps trying.':FLEET.loading?'Loading trucks':'No fleet connected.';return}
   jobs=jobs||FLEET.jobs.filter(jobVisible);var tons=0,tk={};jobs.forEach(function(j){tons+=j.tons||0;if(j.truck)tk[j.truck]=1});
   var pill=FLEET.status==='sample'?'<span class="livepill">Sample fleet</span>':'<span class="livepill ok">'+(FLEET.verified?'Live fleet, signature checked':'Live fleet')+', '+esc(FLEET.updated||'')+'</span>';
-  bar.innerHTML=pill+' '+Object.keys(tk).length+' trucks on '+jobs.length+(jobs.length===1?' job':' jobs')+', '+compact(tons)+' tons in view'+(FLEET_FOCUS?' <button type="button" class="linkbtn" data-fleet-unfocus>Show all trucks</button>':'');
+  var none=FLEET.status!=='sample'&&!FLEET.jobs.some(function(j){return j.status!=='delivered'});
+  bar.innerHTML=pill+' '+(none?'No trucks on the road right now.':Object.keys(tk).length+' trucks on '+jobs.length+(jobs.length===1?' job':' jobs')+', '+compact(tons)+' tons in view')+(FLEET.status!=='sample'?(FLEET.stale?' Trucks may be out of date.':'')+' Truck positions are approximate.':'')+(FLEET_FOCUS?' <button type="button" class="linkbtn" data-fleet-unfocus>Show all trucks</button>':'');
   $$('[data-fleet-status]').forEach(function(b){b.setAttribute('aria-pressed',FLEET_SHOW[b.getAttribute('data-fleet-status')]?'true':'false')});
 }
 
@@ -1947,13 +1963,14 @@ function jobLines(j){
     (j.status==='in_transit'||j.status==='picked_up'?'<br>'+Math.round(prog*100)+'% of the way, '+(j.eta?'ETA '+esc(j.eta):hoursLeft(j)+' to go'):'')+
     (j.temp?'<br>Keep at '+j.temp[0]+' to '+j.temp[1]+' °C':'')+(j.lot?'<br>Lot '+esc(j.lot):'');
 }
+function fmtT(s){var d=new Date(s);return isNaN(d)?String(s||''):d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}
 function showTruckTip(id,evt){
   var t=FLEET.trucks.find(function(x){return x.id===id});if(!t)return;tipKey='t:'+id;
   var tj=FLEET.jobs.filter(function(j){return j.truck===id&&jobVisible(j)}), all=FLEET.jobs.filter(function(j){return j.truck===id});
-  var h='<div class="thead"><svg viewBox="-10 -10 20 20" width="30" height="30" aria-hidden="true"><circle r="9" style="fill:'+(tj[0]&&tj[0].cat!=null?catHex(tj[0].cat):'#4A5B6D')+'"/>'+truckGlyph().replace(/class="tg"/g,'fill="#FFFFFF"')+'</svg><div><b>'+esc(t.label)+'</b><span class="tm">'+esc(t.type||'Truck')+', '+(TRUCK_LABEL[t.status]||t.status)+(t.updated?', updated '+esc(t.updated):'')+'</span></div></div>';
-  h+='<div class="tv">'+(t.load!=null?t.load+' of '+(t.cap||'?')+' tons':'Load not reported')+'</div>';
-  h+='<div class="tsec"><h5>Cold chain</h5>'+(t.temp!=null?'Cargo at '+t.temp+' °C'+(t.set!=null?', set to '+t.set+' °C':'')+(t.tempOk?'. In range.':''):'Temperature not reported.')+
-    (t.tempOk?'':'<div class="aflag" style="display:block;margin-top:4px">Temperature out of range. Operations has been alerted.</div>')+(t.battery!=null?'<br>Battery '+t.battery+'%':'')+(t.speed?', '+t.speed+' km/h':'')+'</div>';
+  var h='<div class="thead"><svg viewBox="-10 -10 20 20" width="30" height="30" aria-hidden="true"><circle r="9" style="fill:'+(tj[0]&&tj[0].cat!=null?catHex(tj[0].cat):'#4A5B6D')+'"/>'+truckGlyph().replace(/class="tg"/g,'fill="#FFFFFF"')+'</svg><div><b>'+esc(t.label)+'</b><span class="tm">'+esc(t.type||'Truck')+', '+(TRUCK_LABEL[t.status]||t.status)+(t.updated?', updated '+esc(fmtT(t.updated)):'')+'</span></div></div>';
+  h+='<div class="tv">'+(t.load!=null?t.load+' of '+(t.cap||'?')+' tons':'Load not reported')+'</div>'+(FLEET.status==='sample'?'':'<div class="tm" style="padding:0 12px 6px">Position is approximate.</div>');
+  h+='<div class="tsec"><h5>Cold chain</h5>'+(t.temp!=null?(FLEET.status==='sample'?'Cargo at '+t.temp+' °C':'Last recorded '+t.temp+' °C'+(tj[0]&&tj[0].temp?', allowed '+tj[0].temp[0]+' to '+tj[0].temp[1]+' °C':'')+(t.updated?', recorded '+esc(fmtT(t.updated)):''))+(t.set!=null?', set to '+t.set+' °C':'')+(t.tempOk?'. In range.':''):'Temperature not recorded yet.')+
+    (t.tempOk?'':'<div class="aflag" style="display:block;margin-top:4px">The last recorded temperature was out of range.</div>')+(t.battery!=null?'<br>Battery '+t.battery+'%':'')+(t.speed?', '+t.speed+' km/h':'')+'</div>';
   h+='<div class="tsec"><h5>'+(all.length===1?'Job':'Jobs')+'</h5>'+(all.length?all.map(jobLines).join('<hr>'):'No jobs assigned.')+'</div>';
   h+='<div class="tactions"><button type="button" class="btn" data-fleet-focus="'+esc(id)+'">'+(FLEET_FOCUS===id?'Show all trucks':'Follow this truck')+'</button>'+
     (all.some(function(j){return j.pid})?'<button type="button" class="btn ghost" data-fleet-products="'+esc(id)+'">Show these products</button>':'')+
