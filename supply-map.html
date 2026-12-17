@@ -597,6 +597,12 @@ window.CRYOCHAIN_CONFIG = {
 <div class="toast" id="toast" role="status"></div>
 
 <script>
+/* CryoChain edit (SEN-158): load Excel and PDF libraries from this site, not a CDN. Production fields (keys, sampleFleet, llmEndpoint) are added in later issues. */
+window.CRYOCHAIN_CONFIG = {
+  libs: { xlsx: "/vendor/xlsx.full.min.js", jspdf: "/vendor/jspdf.umd.min.js" }
+};
+</script>
+<script>
 (function(){
 'use strict';
 var CFG = Object.assign({llmEndpoint:'', model:'claude-sonnet-5-5', maxTokens:1500}, window.CRYOCHAIN_CONFIG || {});

@@ -21,7 +21,9 @@ const OUT = path.join(ROOT, "dist");
 const SITE = (process.env.SITE_URL || "https://www.cryochain.co").replace(/\/$/, "");
 const NOW = new Date();
 const SKIP = new Set(["dist", "api", "node_modules", "content", "scripts", ".git", ".github", ".vercel",
-  "package.json", "package-lock.json", "vercel.json", "insights-post-template.html"]);
+  "package.json", "package-lock.json", "vercel.json", "insights-post-template.html",
+  // Not for the public site: internal docs and the env example. (vendor/ is meant to be copied.)
+  "docs", ".env.example"]);
 
 const esc = (s = "") => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const exists = (p) => fs.access(p).then(() => true, () => false);
