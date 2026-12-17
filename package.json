@@ -6,9 +6,11 @@
   "scripts": {
     "build": "node scripts/build-insights.mjs",
     "admin:local": "npx decap-server@3.11.3",
-    "test": "node --test api/_lib/"
+    "test": "node --test api/"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@upstash/ratelimit": "2.2.4",
     "@upstash/redis": "1.41.1",
