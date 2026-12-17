@@ -1570,6 +1570,7 @@ function md(t){var lines=esc(t).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').
   if(inL)h+='</ul>';return h}
 var CLAUDE_MAX_BYTES=120000, claudeWait=null;
 function claudeProblem(e){
+  if(e.status===429&&e.code==='provider_busy')return 'The AI helper is busy right now. Try again in '+(e.retry||20)+' seconds.';
   if(e.status===429)return 'You have reached the limit of 10 questions a minute. Try again in '+(e.retry||10)+' seconds.';
   if(e.status===503&&e.code==='daily_cap')return 'The helper is resting for today. Please come back tomorrow.';
   return 'The AI helper could not answer right now. Please try again.';
