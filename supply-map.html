@@ -594,12 +594,13 @@ window.CRYOCHAIN_CONFIG = {
   <p><b>About the pesticide list.</b> US status reflects EPA tolerances under 40 CFR Part 180. EU status reflects approval in the EU Pesticides Database. Chlorpyrifos is marked limited because EPA has proposed to keep US tolerances on 11 crops only, citrus among them, and the EU does not accept it. Rules change, so check the <a href="https://food.ec.europa.eu/plants/pesticides/eu-pesticides-database_en" target="_blank" rel="noopener">EU Pesticides Database</a> and <a href="https://www.ecfr.gov/current/title-40/chapter-I/subchapter-E/part-180" target="_blank" rel="noopener">US tolerances</a> for your crop before each shipment.</p>
   <p style="margin-top:6px"><b>About the area filter.</b> ECOWAS has 12 member states. Burkina Faso, Mali and Niger left in 2025 and now form the Alliance of Sahel States; they are included by default and marked as outside ECOWAS. Choose ECOWAS only to leave them out, or All West Africa to add Mauritania, which left in 2000.</p>
   <p style="margin-top:6px"><b>About the country briefs.</b> Briefs for Burkina Faso, Mali and Niger, and the market access alerts, use published sources gathered in November 2026 and are linked in each brief. The lots, tons and need estimates elsewhere remain sample data.</p>
+  <p style="margin-top:6px" id="dataFooter">Data source: sample data. Truck positions are approximate. Temperatures are the last recorded reading.</p>
   <p style="margin-top:6px">CryoChain West Africa Supply Map Revision 1.0</p>
 </footer>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
-/* CryoChain edits to the client page. SEN-158: libraries from this site. SEN-163: real supply feed, Sample tags, no data states (search this file for l.nd, SAMPLE_BASE, nv(, smp). SEN-164: real trucks (search for connectFleet, badT, fmtT, FLEET.stale). SEN-165: AI panel, now served by the Groq bridge (search for askClaude, claudeProblem, claudeWaitFor, claudeNote). */
+/* CryoChain edits to the client page. SEN-158: libraries from this site. SEN-163: real supply feed, Sample tags, no data states (search this file for l.nd, SAMPLE_BASE, nv(, smp). SEN-164: real trucks (search for connectFleet, badT, fmtT, FLEET.stale). SEN-167: footer line (updateFooter). SEN-165: AI panel, now served by the Groq bridge (search for askClaude, claudeProblem, claudeWaitFor, claudeNote). */
 var KEYS = {}; /* Public signing keys from scripts/make-keys.mjs, for example { "k2026-12": { kty: "EC", crv: "P-256", x: "...", y: "..." } }. Empty means sample data only. */
 window.CRYOCHAIN_CONFIG = {
   libs: { xlsx: "/vendor/xlsx.full.min.js", jspdf: "/vendor/jspdf.umd.min.js" },
@@ -2243,7 +2244,8 @@ function loadAppData(d,quiet){
   if(!quiet)toast('Data loaded from '+LIVE.source+'.');
   var info={lots:LOTS.length,regions:Object.keys(REGION_INFO).length,hubs:HUBS.length,status:DATA_STATUS,notes:notes};emit('loaded',info);return info;
 }
-function updateNotice(){var n=$('#notice');if(!n)return;
+function updateFooter(){var f=$('#dataFooter');if(!f)return;f.textContent='Data source: '+(DATA_STATUS==='sample'?'sample data':'CryoChain app'+(DATA_STATUS==='mixed'?', with some sample rows':'')+(LIVE.updated?', last updated '+LIVE.updated:''))+'. Truck positions are approximate. Temperatures are the last recorded reading.'}
+function updateNotice(){var n=$('#notice');if(!n)return;updateFooter();
   if(DATA_STATUS==='sample'){if(LIVE.loading)n.textContent='Loading supply data';else if(LIVE.failed)n.textContent='Live supply data could not be loaded, so you are looking at sample data. The page keeps trying.';return}
   n.innerHTML='Live data from '+esc(LIVE.source)+(LIVE.updated?', updated '+esc(LIVE.updated):'')+'.'+(DATA_STATUS==='mixed'?' Rows marked Sample are still sample data where the app has no data yet.':'')+(LIVE.failed?' Data may be out of date.':'')+' Country briefs and market alerts are researched facts with sources. <a href="#dev">Connection details</a>'}
 var feedTimer=null;
