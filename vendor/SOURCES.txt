@@ -1,0 +1,9 @@
+Third party libraries served from this site (SEN-158). Files are the unmodified browser builds from the npm packages.
+
+xlsx.full.min.js    SheetJS (xlsx) 0.18.5, Apache-2.0, see xlsx.LICENSE
+  from https://registry.npmjs.org/xlsx/-/xlsx-0.18.5.tgz  (dist/xlsx.full.min.js)
+  sha256 c9506197caf809a075b6dee1da0d36fb19da7158ffe8a88e7b0c96c5d8623c99
+
+jspdf.umd.min.js    jsPDF 2.5.1, MIT, see jspdf.LICENSE
+  from https://registry.npmjs.org/jspdf/-/jspdf-2.5.1.tgz  (dist/jspdf.umd.min.js)
+  sha256 98ccf17aa10c20bb1301762618fcc9b6ab3a4e7f26b6071d64d0b41154df3875
