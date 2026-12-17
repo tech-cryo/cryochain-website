@@ -46,7 +46,7 @@ Top level: `lots`, `regions`, `hubs`, `sample`, `source`, `updated_at`. The page
 | `farmers` | integer, 3 or more | Count of distinct farmers behind the row | yes |
 | `harvest` | `[first, last]` months | None in the app today | `null` until SM2 decides |
 | `price_usd_kg` | number | `crop_prices` is in GHS; needs an agreed rate | `null` until decided |
-| `pesticides`, `certifications` | arrays | None in the app | empty |
+| `pesticides`, `certifications` | array or `null` | None in the app | `null`. An empty list would mean "none used", which the app cannot say |
 | `organic`, `lab_tested`, `farm_gps` | boolean | None in the app | `null` |
 | `cold_pickup_ready` | boolean | Derived in SM2 if possible | `null` otherwise |
 | `loss_rate` | number | None | `null` |
@@ -92,14 +92,14 @@ Exactly the client schema, `docs/schema/fleet.schema.json`. Top level `trucks` (
 | `kind` | yes | `domestic` until the app has an export flag |
 | `progress`, `eta` | `null` | The app computes ETA per stop but straight line progress is the page fallback |
 | `temp_range_c` | yes or omit | From `ops_config`, section 5 |
-| `pickup` | rounded | Region centre, name is the region name, no stop label |
+| `pickup` | rounded | Region centre. `name` is the region name and `region` is left out, so the card does not repeat it. No stop label |
 | `delivery` | rounded | Destination city or region centre, not the buyer's address (see section 9) |
 
 Delivered jobs leave the feed 24 hours after delivery. Telemetry fields (speed, battery, set point) stay `null`.
 
 ## 5. Temperature
 
-* `temp_c` is the latest `delivery_handovers.temperature_c` recorded on any stop (pickup or drop-off) of the job. It is the **last recorded reading, not a live value**. The page text and the PDF must say "Last reading".
+* `temp_c` is the latest `delivery_handovers.temperature_c` recorded on any stop (pickup or drop-off) of the job. It is the **last recorded reading, not a live value**. The truck `updated_at` is the time that reading was recorded, and the page shows it next to the value (the schema has no field for pickup or drop-off, so the card does not say which). The page text and the PDF must say "Last reading".
 * The allowed range is the single row in `ops_config`: `min_temp_c` and `max_temp_c`. `temp_range_c` is `[min, max]`.
 * `temp_ok` is true when `min <= temp_c <= max`.
 * No reading yet: `temp_c` is `null`. The client schema requires a boolean `temp_ok`, and the page treats anything but `false` as OK. So we send `true` and the page must show "No reading" when `temp_c` is `null` (SM11 change).

@@ -1,7 +1,7 @@
 // Run with: npm test. The AI provider is mocked, so no key or network is used.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHandler, createGroqClient } from "./messages.js";
+import { createHandler, createGroqClient, createAnthropicClient } from "./messages.js";
 import { createLimiter, memoryBackend } from "../_lib/ratelimit.js";
 
 const HOST = "map.example.com";
@@ -201,4 +201,43 @@ test("a hanging provider is cut off by the timeout", async () => {
   const t = Date.now();
   await assert.rejects(createGroqClient({ apiKey: "k", fetchImpl: hang, timeoutMs: 50 }).chat({ model: MODEL, max_tokens: 10, messages: [{ role: "user", content: "x" }] }));
   assert.ok(Date.now() - t < 1000);
+});
+
+// Provider choice and the "default" model alias
+test("the page can ask for the default model, and the server resolves it", async () => {
+  const { handler, calls } = setup();
+  await handler(mkReq({ ...good(), model: "default" }), fakeRes());
+  assert.equal(calls[0].model, "openai/gpt-oss-120b");
+  const { handler: h2, calls: c2 } = setup({ env: { AI_DEFAULT_MODEL: "openai/gpt-oss-20b" } });
+  await h2(mkReq({ ...good(), model: "default" }), fakeRes());
+  assert.equal(c2[0].model, "openai/gpt-oss-20b");
+});
+
+test("AI_PROVIDER=anthropic uses Claude model names, and a Groq model is then refused", async () => {
+  const { handler, calls } = setup({ env: { AI_PROVIDER: "anthropic" } });
+  await handler(mkReq({ ...good(), model: "default" }), fakeRes());
+  assert.equal(calls[0].model, "claude-sonnet-5-5");
+  const res = fakeRes();
+  await handler(mkReq(good(), { headers: { "x-vercel-forwarded-for": "2.2.2.2" } }), res); // MODEL is a Groq model
+  assert.equal(res.code, 400);
+});
+
+test("the Anthropic request is built from scratch, with the key only in the header, and tools never go", async () => {
+  let seen;
+  const fetchImpl = async (url, opts) => { seen = { url, opts, body: JSON.parse(opts.body) }; return { ok: true, json: async () => ({ model: "claude-sonnet-5-5", content: [{ type: "text", text: "Answer" }, { type: "tool_use", id: "t" }], stop_reason: "end_turn", usage: { input_tokens: 9, output_tokens: 4 } }) }; };
+  const out = await createAnthropicClient({ apiKey: "sk-ant-TESTKEY", fetchImpl }).chat({ model: "claude-sonnet-5-5", max_tokens: 2000, system: "Be brief.", messages: [{ role: "user", content: "Hi" }] });
+  assert.equal(seen.url, "https://api.anthropic.com/v1/messages");
+  assert.equal(seen.opts.headers["x-api-key"], "sk-ant-TESTKEY");
+  assert.equal(seen.opts.headers["anthropic-version"], "2023-06-01");
+  assert.ok(!seen.opts.body.includes("sk-ant-TESTKEY"));
+  assert.deepEqual(Object.keys(seen.body).sort(), ["max_tokens", "messages", "model", "system"]);
+  assert.deepEqual(out.content, [{ type: "text", text: "Answer" }]);
+  assert.deepEqual(out.usage, { input_tokens: 9, output_tokens: 4 });
+});
+
+test("an Anthropic 429 carries Retry-After, and a cut off answer is max_tokens", async () => {
+  const busy = async () => ({ ok: false, status: 429, headers: { get: (k) => (k === "retry-after" ? "8" : null) }, json: async () => ({}) });
+  await assert.rejects(createAnthropicClient({ apiKey: "k", fetchImpl: busy }).chat({ model: "m", max_tokens: 5, messages: [] }), (e) => e.status === 429 && e.retryAfter === 8);
+  const cut = async () => ({ ok: true, json: async () => ({ content: [{ type: "text", text: "Part" }], stop_reason: "max_tokens" }) });
+  assert.equal((await createAnthropicClient({ apiKey: "k", fetchImpl: cut }).chat({ model: "m", max_tokens: 5, messages: [] })).stop_reason, "max_tokens");
 });

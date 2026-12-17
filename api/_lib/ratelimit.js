@@ -102,21 +102,23 @@ export function createLimiter({ backend, log = console.error } = {}) {
     if (!(max > 0) || !(windowSec > 0)) throw new Error("limit() needs max and windowSec, or a known name.");
 
     // Anonymous visitor id. Set once, HttpOnly, so page scripts cannot read or reuse it.
-    let vid = readCookie(req);
-    if (!vid) {
+    // useCookie:false is for responses a CDN may cache: a cached Set-Cookie would hand one id to many visitors.
+    const useCookie = cfg.useCookie !== false;
+    let vid = useCookie ? readCookie(req) : null;
+    if (useCookie && !vid) {
       vid = crypto.randomBytes(16).toString("hex");
       res.setHeader("Set-Cookie", `${COOKIE}=${vid}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`);
     }
 
     const name = String(cfg.name || "default");
     const ipKey = `${name}:ip:${hash(ipGroup(clientIp(req)))}`;
-    const vidKey = `${name}:vid:${hash(vid)}`;
+    const vidKey = useCookie ? `${name}:vid:${hash(vid)}` : null;
 
     let results;
     try {
       const b = backend || pickBackend();
       if (!b) throw new Error("Redis is not configured.");
-      results = await Promise.all([b.check(ipKey, max, windowSec), b.check(vidKey, max, windowSec)]);
+      results = await Promise.all([b.check(ipKey, max, windowSec), ...(vidKey ? [b.check(vidKey, max, windowSec)] : [])]);
     } catch (e) {
       log(`ratelimit: store failed for "${name}": ${e && e.message}`);
       if (cfg.failClosed) {
