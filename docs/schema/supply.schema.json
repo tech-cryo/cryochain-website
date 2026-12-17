@@ -32,10 +32,10 @@
         "farmers": { "type": "integer", "minimum": 3, "description": "Distinct farmers behind the row. Rows below 3 are not sent." },
         "harvest": { "type": ["array", "string", "null"], "description": "[first month, last month] as numbers 1 to 12, or text such as Mar to Jun" },
         "price_usd_kg": { "type": ["number", "null"], "minimum": 0 },
-        "pesticides": { "type": "array", "items": { "type": "string", "maxLength": 40 } },
+        "pesticides": { "type": ["array", "null"], "items": { "type": "string", "maxLength": 40 } },
         "organic": { "type": ["boolean", "null"] },
         "lab_tested": { "type": ["boolean", "null"] },
-        "certifications": { "type": "array", "items": { "type": "string", "maxLength": 40 } },
+        "certifications": { "type": ["array", "null"], "items": { "type": "string", "maxLength": 40 } },
         "cold_pickup_ready": { "type": ["boolean", "null"] },
         "farm_gps": { "type": ["boolean", "null"] },
         "loss_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }

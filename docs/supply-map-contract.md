@@ -46,7 +46,7 @@ Top level: `lots`, `regions`, `hubs`, `sample`, `source`, `updated_at`. The page
 | `farmers` | integer, 3 or more | Count of distinct farmers behind the row | yes |
 | `harvest` | `[first, last]` months | None in the app today | `null` until SM2 decides |
 | `price_usd_kg` | number | `crop_prices` is in GHS; needs an agreed rate | `null` until decided |
-| `pesticides`, `certifications` | arrays | None in the app | empty |
+| `pesticides`, `certifications` | array or `null` | None in the app | `null`. An empty list would mean "none used", which the app cannot say |
 | `organic`, `lab_tested`, `farm_gps` | boolean | None in the app | `null` |
 | `cold_pickup_ready` | boolean | Derived in SM2 if possible | `null` otherwise |
 | `loss_rate` | number | None | `null` |

@@ -59,6 +59,7 @@ p{margin:0}
 @keyframes slide{to{background-position:-200% 0}}
 .notice{background:var(--surface2);color:var(--text);font-size:13px;padding:8px 28px;border-bottom:1px solid var(--line)}
 .notice a{color:var(--accent)}
+.smp{display:inline-block;margin-left:4px;padding:0 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface2);color:var(--muted);font-size:11px;font-weight:700;vertical-align:1px}
 
 /* Layout */
 .app{display:grid;grid-template-columns:290px minmax(0,1fr) 360px;gap:20px;padding:20px 28px 28px;align-items:start}
@@ -597,9 +598,13 @@ window.CRYOCHAIN_CONFIG = {
 <div class="toast" id="toast" role="status"></div>
 
 <script>
-/* CryoChain edit (SEN-158): load Excel and PDF libraries from this site, not a CDN. Production fields (keys, sampleFleet, llmEndpoint) are added in later issues. */
+/* CryoChain edits to the client page. SEN-158: libraries from this site. SEN-163: real supply feed, Sample tags, no data states (search this file for l.nd, SAMPLE_BASE, nv(, smp). Fleet and Claude settings come in later issues. */
+var KEYS = {}; /* Public signing keys from scripts/make-keys.mjs, for example { "k2026-12": { kty: "EC", crv: "P-256", x: "...", y: "..." } }. Empty means sample data only. */
 window.CRYOCHAIN_CONFIG = {
-  libs: { xlsx: "/vendor/xlsx.full.min.js", jspdf: "/vendor/jspdf.umd.min.js" }
+  libs: { xlsx: "/vendor/xlsx.full.min.js", jspdf: "/vendor/jspdf.umd.min.js" },
+  keys: KEYS,
+  audienceHost: location.host,
+  appFeed: Object.keys(KEYS).length ? { url: "/api/map/feed", refreshSeconds: 300 } : undefined
 };
 </script>
 <script>
@@ -884,9 +889,10 @@ function freshState(){return {lens:'gov',scope:'core',countries:new Set(),produc
 var S = freshState();
 
 function inWin(m,h){return h[0]<=h[1] ? (m>=h[0]&&m<=h[1]) : (m>=h[0]||m<=h[1])}
+function nv(l,k,v){return l.nd&&l.nd[k]?'':v}
 function winText(h){return (h[0]===1&&h[1]===12)?'Year round':MONTHS[h[0]-1]+' to '+MONTHS[h[1]-1]}
 function pestOK(id,rule,p){var x=PEST[id];if(!x)return true;if(rule==='US')return x.us===1||(x.us===2&&p.sub==='Citrus');return x.eu===1}
-function meets(l,rule){var p=PBYID[l.p];if(!isProduce(p))return true;return l.pest.every(function(id){return pestOK(id,rule,p)})}
+function meets(l,rule){var p=PBYID[l.p];if(!isProduce(p))return true;if(l.nd&&l.nd.pest)return false;return l.pest.every(function(id){return pestOK(id,rule,p)})}
 function storageMatch(p,set){if(!set.size)return true;var s=p.storage;if(set.has(s))return true;if(s==='Chilled or Frozen')return set.has('Chilled')||set.has('Frozen');return false}
 function keepAt(p){
   if(p.storage==='Frozen') return p.frz+' °C frozen';
@@ -909,7 +915,7 @@ function passes(l,st,ign){
   if(st.organic && !l.org) return false;
   if(st.traced && !l.gps) return false;
   if(st.pickup && !l.cc) return false;
-  if(st.month && !inWin(st.month,l.h)) return false;
+  if(st.month && ((l.nd&&l.nd.h) || !inWin(st.month,l.h))) return false;
   if(l.t < st.minTons) return false;
   if(!storageMatch(p,st.storage)) return false;
   if(st.certs.size){var all=true;st.certs.forEach(function(c){if(l.certs.indexOf(c)<0)all=false});if(!all)return false}
@@ -997,7 +1003,7 @@ function buildRegions(){
     return opts.length?'<optgroup label="'+esc(COUNTRIES[c].n)+'">'+opts.map(function(r){return '<option value="'+esc(c+'|'+r)+'">'+esc(r)+'</option>'}).join('')+'</optgroup>':'';
   }).join('');
   $('#fRegions').innerHTML=Array.from(S.regions).map(function(k){var p=k.split('|');return '<button type="button" class="rchip" data-reg-remove="'+esc(k)+'" aria-label="Remove '+esc(p[1])+'"><span><b>'+esc(p[1])+'</b>, '+esc(COUNTRIES[p[0]].n)+'</span><span class="x" aria-hidden="true">✕</span></button>'}).join('');
-  $('#regionHint').textContent=DATA_STATUS==='sample'?'Sample regions for now. The CryoChain app can send its own regions, map positions and local notes.':'Regions come from the CryoChain app.';
+  $('#regionHint').textContent=DATA_STATUS==='sample'?'Sample regions for now. The CryoChain app can send its own regions, map positions and local notes.':DATA_STATUS==='mixed'?'Rows marked Sample are still sample data. They stay until the CryoChain app has data for that country and product.':'Regions come from the CryoChain app.';
 }
 function toggleRegion(k){if(S.regions.has(k))S.regions.delete(k);else S.regions.add(k);buildRegions();render();var p=k.split('|');emit('select',{kind:'region',country:p[0],region:p[1],selected:S.regions.has(k)})}
 
@@ -1366,14 +1372,14 @@ function renderLots(lots){
   $('#lots').innerHTML='<table class="lots"><thead><tr>'+LOT_COLS.map(function(c){var on=S.sortKey===c[0];return '<th aria-sort="'+(on?(S.sortDir==='asc'?'ascending':'descending'):'none')+'"><button type="button" class="sortb" data-sort="'+c[0]+'" title="'+esc(c[4])+'">'+c[1]+'<span class="arr" aria-hidden="true">'+(on?(S.sortDir==='asc'?'▲':'▼'):'▲▼')+'</span></button></th>'}).join('')+'</tr></thead><tbody>'+
     s.map(function(l){var p=PBYID[l.p];var prod=isProduce(p);
       var acc=accessFor(l.c,p.name);
-      var screen=prod?badge(meetsM(l,'US')?1:0,'US')+' '+badge(meetsM(l,'EU')?1:0,'EU')+(l.pest.length?'':'<br><span style="color:var(--muted)">No pesticides used</span>'):'Not applicable';
+      var screen=prod?(l.nd&&l.nd.pest)?'<span style="color:var(--muted)">No data</span>':badge(meetsM(l,'US')?1:0,'US')+' '+badge(meetsM(l,'EU')?1:0,'EU')+(l.pest.length?'':'<br><span style="color:var(--muted)">No pesticides used</span>'):'Not applicable';
       if(acc.length)screen+='<br><span class="aflag" title="'+esc(acc.map(function(a){return a.note}).join(' '))+'">'+esc(acc.map(function(a){return a.s==='suspended'?'EU suspended':a.s==='conditional'?'EU treatment needed':'Check export rules'}).join(', '))+'</span>';
-      return '<tr data-lot="'+esc(l.id)+'"><td><b>'+esc(p.name)+'</b>'+(BOOKED[l.id]?' <span class="bk">On '+esc(BOOKED[l.id])+'</span>':'')+'<br><span class="cpill" style="--cc:'+cvar(p.cat)+'"><span class="cdot"></span>'+CATS[p.cat]+'</span>'+((l.rt||l.org)?' <span style="color:var(--muted)">'+[l.rt?'lab tested':'',l.org?'organic':''].filter(Boolean).join(', ')+'</span>':'')+'</td><td>'+esc(COUNTRIES[l.c].n)+'<br><span style="color:var(--muted)">'+esc(l.r)+'</span></td><td><span class="g '+l.g+'">'+l.g+'</span></td><td>'+n0(l.t)+'</td><td>'+winText(l.h)+'</td><td>'+esc(keepAt(p))+'</td><td>'+screen+'</td><td>$'+l.price.toFixed(2)+'</td></tr>'}).join('')+
+      return '<tr data-lot="'+esc(l.id)+'"><td><b>'+esc(p.name)+'</b>'+(l.s?' <span class="smp">Sample</span>':'')+(BOOKED[l.id]?' <span class="bk">On '+esc(BOOKED[l.id])+'</span>':'')+'<br><span class="cpill" style="--cc:'+cvar(p.cat)+'"><span class="cdot"></span>'+CATS[p.cat]+'</span>'+((l.rt||l.org)?' <span style="color:var(--muted)">'+[l.rt?'lab tested':'',l.org?'organic':''].filter(Boolean).join(', ')+'</span>':'')+'</td><td>'+esc(COUNTRIES[l.c].n)+'<br><span style="color:var(--muted)">'+esc(l.r)+'</span></td><td><span class="g '+l.g+'">'+l.g+'</span></td><td>'+n0(l.t)+'</td><td>'+(l.nd&&l.nd.h?'No data':winText(l.h))+'</td><td>'+esc(keepAt(p))+'</td><td>'+screen+'</td><td>'+(l.nd&&l.nd.price?'No data':'$'+l.price.toFixed(2))+'</td></tr>'}).join('')+
     '</tbody></table>'+(lots.length>30?'<p class="hint">Showing the first 30. Download the CSV for all '+n0(lots.length)+' lots.</p>':'');
 }
 function csv(){
   var head=['lot_id','product','category','country','region','grade','tons','harvest','storage','keep_at','pesticides','meets_us_rules','meets_eu_rules','lab_tested','organic','certifications','cold_pickup_ready','farm_gps','price_usd_kg','farmers','data_status'];
-  var rows=curLots.map(function(l){var p=PBYID[l.p];return [l.id,p.name,CATS[p.cat],COUNTRIES[l.c].n,l.r,l.g,l.t,winText(l.h),p.storage,keepAt(p),l.pest.map(function(x){return PEST[x].n}).join('; '),meetsM(l,'US'),meetsM(l,'EU'),l.rt,l.org,l.certs.join('; '),l.cc,l.gps,l.price,l.farmers,DATA_STATUS]});
+  var rows=curLots.map(function(l){var p=PBYID[l.p];return [l.id,p.name,CATS[p.cat],COUNTRIES[l.c].n,l.r,l.g,l.t,nv(l,'h',winText(l.h)),p.storage,keepAt(p),nv(l,'pest',l.pest.map(function(x){return PEST[x].n}).join('; ')),nv(l,'pest',meetsM(l,'US')),nv(l,'pest',meetsM(l,'EU')),nv(l,'rt',l.rt),nv(l,'org',l.org),l.certs.join('; '),nv(l,'cc',l.cc),nv(l,'gps',l.gps),nv(l,'price',l.price),l.farmers,l.s?'sample':'live']});
   var text=[head].concat(rows).map(function(r){return r.map(function(v){v=String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')}).join('\n');
   download('CryoChain supply lots.csv',text,'text/csv');
 }
@@ -1472,7 +1478,7 @@ function findOpportunities(market,needText){
   return {type:'external',market:market,marketName:M.n,rules:M.rules,need:needP?needP.name:null,lines:lines};
 }
 function narrative(o){
-  var ds=DATA_STATUS==='sample'?' These figures come from sample data.':'';
+  var ds=DATA_STATUS==='sample'?' These figures come from sample data.':DATA_STATUS==='mixed'?' These figures include sample data.':'';
   if(o.type==='external'){
     if(!o.lines.length)return 'Nothing in your current view meets the '+o.marketName+' screen. Widen the area, add Grade B, or clear a certification filter.';
     var a=o.lines[0], b=o.lines[1], c3=o.lines[2];
@@ -1801,7 +1807,7 @@ function verifyEnvelope(env,purpose){
 }
 function tooFast(){var now=Date.now();MSG_TIMES=MSG_TIMES.filter(function(t){return now-t<10000});MSG_TIMES.push(now);return MSG_TIMES.length>20}
 function acceptData(d,quiet){
-  if(d&&d.v===1&&d.alg)return verifyEnvelope(d,'data').then(function(r){LIVE.verified=true;return loadAppData(r.data,quiet)}).catch(function(e){toast('Data rejected. '+e.message);emit('error',{kind:'data',message:e.message})});
+  if(d&&d.v===1&&d.alg)return verifyEnvelope(d,'data').then(function(r){LIVE.verified=true;return loadAppData(r.data,quiet)}).catch(function(e){LIVE.failed=true;LIVE.loading=false;updateNotice();toast('Data rejected. '+e.message);emit('error',{kind:'data',message:e.message})});
   if(requireSigned()){var msg='Unsigned data was rejected. Production feeds must be signed.';toast(msg);emit('error',{kind:'data',message:msg});return Promise.resolve(null)}
   LIVE.verified=false;return Promise.resolve(loadAppData(d,quiet));
 }
@@ -1976,9 +1982,9 @@ function setTheme(v){
 }
 
 /* ---------- Shared records ---------- */
-function lotRecord(l){var p=PBYID[l.p];var acc=accessFor(l.c,p.name);return {lot_id:l.id,product:p.name,category:CATS[p.cat],country:COUNTRIES[l.c].n,region:l.r,grade:l.g,tons:l.t,harvest:winText(l.h),storage:p.storage,keep_at:keepAt(p),
-  pesticides:l.pest.map(function(x){return PEST[x]?PEST[x].n:x}).join('; '),meets_us_rules:meetsM(l,'US'),meets_eu_rules:meetsM(l,'EU'),market_alerts:acc.map(function(a){return a.note}).join(' '),lab_tested:l.rt,organic:l.org,certifications:l.certs.join('; '),
-  cold_pickup_ready:l.cc,farm_gps:l.gps,price_usd_kg:l.price,farmers:l.farmers,data_status:DATA_STATUS}}
+function lotRecord(l){var p=PBYID[l.p];var acc=accessFor(l.c,p.name);return {lot_id:l.id,product:p.name,category:CATS[p.cat],country:COUNTRIES[l.c].n,region:l.r,grade:l.g,tons:l.t,harvest:nv(l,'h',winText(l.h)),storage:p.storage,keep_at:keepAt(p),
+  pesticides:nv(l,'pest',l.pest.map(function(x){return PEST[x]?PEST[x].n:x}).join('; ')),meets_us_rules:nv(l,'pest',meetsM(l,'US')),meets_eu_rules:nv(l,'pest',meetsM(l,'EU')),market_alerts:acc.map(function(a){return a.note}).join(' '),lab_tested:nv(l,'rt',l.rt),organic:nv(l,'org',l.org),certifications:l.certs.join('; '),
+  cold_pickup_ready:nv(l,'cc',l.cc),farm_gps:nv(l,'gps',l.gps),price_usd_kg:nv(l,'price',l.price),farmers:l.farmers,data_status:l.s?'sample':'live'}}
 var LENS_NAME={gov:'Government',proc:'Processor',inst:'Institutional buyer',exp:'Exporter'};
 function filterRows(){var f=viewSummary().filters;var lab={countries:'Countries',regions:'Regions',categories:'Categories',grades:'Grades',pesticide_rules:'Pesticide rules to meet',excluded_substances:'Excluded substances',lab_tested_only:'Lab tested only',organic_only:'Organic only',farm_gps_only:'Farm GPS mapped only',cold_pickup_only:'Cold pickup ready only',month:'Available in',min_lot_tons:'Smallest lot, tons',storage:'Storage',certifications:'Certifications',search:'Search'};
   return Object.keys(lab).map(function(k){var v=f[k];if(Array.isArray(v))v=v.length?v.join(', '):'All';else if(v===true)v='Yes';else if(v===false||v==null||v==='')v=(k==='month'?'Any':k==='search'?'None':'No');return [lab[k],String(v)]})}
@@ -2005,7 +2011,7 @@ function exportExcel(){
   loadLib('xlsx',function(){return !!window.XLSX}).then(function(){
     var X=window.XLSX, wb=X.utils.book_new(), lots=filtered(S), a=agg(lots), opp=currentOpp();
     function sheet(name,rows,widths){var ws=X.utils.aoa_to_sheet(rows);if(widths)ws['!cols']=widths.map(function(w){return {wch:w}});X.utils.book_append_sheet(wb,ws,name)}
-    var sum=[['CryoChain West Africa Supply Synopsis Revision 1.0'],['Generated',STAMP()],['Data',DATA_STATUS==='sample'?'Sample data built on the CryoChain product catalog':'Live data from '+(LIVE.source||'the CryoChain app')+(LIVE.updated?', updated '+LIVE.updated:'')],['View',LENS_NAME[S.lens]],['Area',SCOPE_TEXT[S.scope]],[],['Filters','Setting']]
+    var sum=[['CryoChain West Africa Supply Synopsis Revision 1.0'],['Generated',STAMP()],['Data',DATA_STATUS==='sample'?'Sample data built on the CryoChain product catalog':(DATA_STATUS==='mixed'?'Some rows are sample data and are marked Sample. ':'')+'Live data from '+(LIVE.source||'the CryoChain app')+(LIVE.updated?', updated '+LIVE.updated:'')],['View',LENS_NAME[S.lens]],['Area',SCOPE_TEXT[S.scope]],[],['Filters','Setting']]
       .concat(filterRows()).concat([[],['Totals','Value'],['Lots',a.lots],['Tons',Math.round(a.t)],['Grade A tons',Math.round(a.tA)],['Tons meeting US rules',Math.round(a.us)],['Tons meeting EU rules',Math.round(a.eu)],['Farm gate value, US dollars',Math.round(a.value)],['Tons lost each season without cold storage',Math.round(a.loss)],['Farmers',a.farmers],[],['Category','Tons','Share of tons']])
       .concat(CAT_ORDER.map(function(i){return [CATS[i],Math.round(a.byCat[i]),+(a.byCat[i]/(a.t||1)).toFixed(3)]}));
     sheet('Summary',sum,[44,48,14]);
@@ -2075,7 +2081,7 @@ function exportPDF(){
     font(true,28);ink(WHITE);doc.text('West Africa supply synopsis',W/2,262,{align:'center'});
     font(false,13);ink([191,215,234]);doc.text(pdfSafe('Prepared for a '+LENS_NAME[S.lens].toLowerCase()+' view, '+SCOPE_TEXT[S.scope]),W/2,292,{align:'center'});
     doc.text(pdfSafe(opp.type==='external'?'Opportunities for buyers in the '+opp.marketName:'Food security and export view for '+opp.countryName),W/2,312,{align:'center'});
-    font(false,11);doc.text(pdfSafe(date+(DATA_STATUS==='sample'?'. Supply figures are sample data.':'. Live data from the CryoChain app.')),W/2,352,{align:'center'});
+    font(false,11);doc.text(pdfSafe(date+(DATA_STATUS==='sample'?'. Supply figures are sample data.':DATA_STATUS==='mixed'?'. Live data from the CryoChain app, with some sample rows.':'. Live data from the CryoChain app.')),W/2,352,{align:'center'});
     stripe(H-6);
 
     /* 2. At a glance */
@@ -2139,7 +2145,7 @@ function exportPDF(){
     /* 7. Notes */
     y=slide('Notes and next steps');
     font(true,11);ink(BLUE);doc.text('How to read this synopsis',M,y);y+=14;
-    [DATA_STATUS==='sample'?'Lots, tons, prices and need estimates are sample data built on the CryoChain product catalog. Country briefs and market alerts are researched facts with sources.':'Lots come live from the CryoChain app. Country briefs and market alerts are researched facts with sources.',
+    [DATA_STATUS==='sample'?'Lots, tons, prices and need estimates are sample data built on the CryoChain product catalog. Country briefs and market alerts are researched facts with sources.':DATA_STATUS==='mixed'?'Lots from the CryoChain app are live. Rows marked Sample are sample data where the app has no data yet. Country briefs and market alerts are researched facts with sources.':'Lots come live from the CryoChain app. Country briefs and market alerts are researched facts with sources.',
      'Pesticide status shows whether a substance is approved with food residue limits. Limits are set crop by crop, so check the EU Pesticides Database and US tolerances under 40 CFR Part 180 for your crop before each shipment.',
      'Meat, dairy, eggs and fish also need the exporting country on the importer’s approved list.',
      'ECOWAS has 12 member states. Burkina Faso, Mali and Niger left in January 2025 and form the Alliance of Sahel States.'].forEach(function(s){y=para('- '+s,M,y,W-2*M,9.5,INK,false,1.4)+5});
@@ -2147,14 +2153,14 @@ function exportPDF(){
     ['Confirm crop specific residue limits and any import alerts for the lines you want to buy or sell.','Check corridor security and border status before you book a cold chain run, especially for Mali and Niger.','Connect the CryoChain app feed so this synopsis uses live lots, regions and cold hubs.'].forEach(function(s,i){y=para((i+1)+'. '+s,M,y,W-2*M,9.5,INK,false,1.4)+5});
 
     var N=doc.getNumberOfPages();
-    for(var i=2;i<=N;i++){doc.setPage(i);font(false,8);ink(SLATE);doc.text('CryoChain West Africa Supply Synopsis Revision 1.0'+(DATA_STATUS==='sample'?'. Sample supply data.':''),M,H-16);doc.text('Page '+i+' of '+N,W-M,H-16,{align:'right'});stripe(H-5)}
+    for(var i=2;i<=N;i++){doc.setPage(i);font(false,8);ink(SLATE);doc.text('CryoChain West Africa Supply Synopsis Revision 1.0'+(DATA_STATUS==='sample'?'. Sample supply data.':DATA_STATUS==='mixed'?'. Includes sample supply data.':''),M,H-16);doc.text('Page '+i+' of '+N,W-M,H-16,{align:'right'});stripe(H-5)}
     doc.save('CryoChain Supply Synopsis.pdf');
     toast('PDF synopsis downloaded.');emit('export',{format:'pdf',pages:N});
   }).catch(function(e){toast(e.message||'The PDF could not be built.')}).then(function(){setBusy(false,btn)});
 }
 
 /* ---------- CryoChain app plugin ---------- */
-var LIVE={source:null,updated:null}, LISTENERS={}, NEED_LIVE=false;
+var LIVE={source:null,updated:null}, LISTENERS={}, NEED_LIVE=false, SAMPLE_BASE=null;
 function emit(type,payload){
   var msg={source:'cryochain-map',type:type,payload:payload};
   (LISTENERS[type]||[]).forEach(function(fn){try{fn(payload)}catch(e){}});
@@ -2182,8 +2188,8 @@ function normLot(r,i){
   var g=String(r.grade||'B').toUpperCase().replace(/^GRADE\s*/,'');if(g!=='A'&&g!=='B')return null;
   var pest=list(r.pesticides).map(function(n){var x=PESTICIDES.find(function(q){return q.n.toLowerCase()===n.toLowerCase()||q.id===n.toLowerCase()});return x?x.id:n});
   var K=KIND[p.kind]||KIND.veg;
-  return {id:String(r.lot_id||r.id||('APP'+(i+1))),p:p.id,c:c,r:region,g:g,t:Math.max(0,+r.tons||0),h:parseHarvest(r.harvest),pest:pest,org:yes(r.organic),rt:yes(r.lab_tested),certs:list(r.certifications),
-    cc:yes(r.cold_pickup_ready),gps:yes(r.farm_gps),price:+(r.price_usd_kg||0),loss:r.loss_rate!=null?+r.loss_rate:(K.l[0]+K.l[1])/2,farmers:+(r.farmers||0)};
+  return {id:String(r.lot_id||r.id||('LIVE'+(i+1))),p:p.id,c:c,r:region,g:g,t:Math.max(0,+r.tons||0),h:parseHarvest(r.harvest),pest:pest,org:yes(r.organic),rt:yes(r.lab_tested),certs:list(r.certifications),
+    cc:yes(r.cold_pickup_ready),gps:yes(r.farm_gps),price:+(r.price_usd_kg||0),loss:r.loss_rate!=null?+r.loss_rate:(K.l[0]+K.l[1])/2,farmers:+(r.farmers||0),nd:{pest:r.pesticides==null,rt:r.lab_tested==null,org:r.organic==null,gps:r.farm_gps==null,cc:r.cold_pickup_ready==null,price:r.price_usd_kg==null,h:r.harvest==null}};
 }
 function loadAppData(d,quiet){
   if(!d||typeof d!=='object')return {error:'Send an object with lots, regions, hubs or need.'};
@@ -2191,19 +2197,22 @@ function loadAppData(d,quiet){
   if(Array.isArray(d.regions))d.regions.forEach(function(g){var c=normCountry(g.country);if(!c||!g.name)return;var k=c+'|'+g.name;if(COUNTRIES[c].regions.indexOf(g.name)<0)COUNTRIES[c].regions.push(g.name);
     if(g.lat!=null&&g.lon!=null)REGION_GEO[k]=[+g.lat,+g.lon];REGION_INFO[k]=g});
   if(Array.isArray(d.hubs))HUBS=d.hubs.map(function(h){var c=normCountry(h.country);return c?{name:h.name||'Cold hub',c:c,region:h.region,lat:h.lat==null?null:+h.lat,lon:h.lon==null?null:+h.lon,capacity_tons:h.capacity_tons,temp_range:h.temp_range,status:h.status}:null}).filter(Boolean);
-  if(Array.isArray(d.lots)){var ok=d.lots.map(normLot).filter(Boolean);notes.push(ok.length+' of '+d.lots.length+' lots loaded');if(ok.length){LOTS=ok;DATA_STATUS='live'}}
+  if(Array.isArray(d.lots)){var ok=d.lots.map(normLot).filter(Boolean);notes.push(ok.length+' of '+d.lots.length+' lots loaded');if(ok.length){if(!SAMPLE_BASE)SAMPLE_BASE=LOTS.filter(function(l){return !l.nd});var have={};ok.forEach(function(l){have[l.c+'|'+l.p]=1});var keep=SAMPLE_BASE.filter(function(l){return !have[l.c+'|'+l.p]});keep.forEach(function(l){l.s=true});LOTS=ok.concat(keep);DATA_STATUS=keep.length?'mixed':'live'}}
   if(d.need&&typeof d.need==='object'){Object.keys(d.need).forEach(function(k){var c=normCountry(k);if(c){NEED[c]=Object.assign({},NEED[c]||{},d.need[k]);NEED_LIVE=true}})}
   if(d.briefs&&typeof d.briefs==='object'){Object.keys(d.briefs).forEach(function(k){var c=normCountry(k),b=d.briefs[k];if(c&&b&&b.facts){var keys=(b.sources||[]).map(function(s,i){var id=c+'app'+i;SRC[id]=[s.title||s.url||'CryoChain app',s.url||''];return id});BRIEFS[c]={tip:b.tip||'',facts:b.facts,food:b.food||'',logistics:b.logistics||[],src:keys}}})}
-  LIVE.source=d.source||'the CryoChain app';LIVE.updated=d.updated_at||new Date().toLocaleString('en-US');
+  LIVE.source=d.source||'the CryoChain app';LIVE.updated=(d.updated_at&&!isNaN(Date.parse(d.updated_at))?new Date(d.updated_at):new Date()).toLocaleString('en-US');LIVE.failed=false;LIVE.loading=false;
   updateNotice();buildFilters();syncMarket(false);render();
   if(!quiet)toast('Data loaded from '+LIVE.source+'.');
   var info={lots:LOTS.length,regions:Object.keys(REGION_INFO).length,hubs:HUBS.length,status:DATA_STATUS,notes:notes};emit('loaded',info);return info;
 }
-function updateNotice(){var n=$('#notice');if(DATA_STATUS==='live')n.innerHTML='Live data from '+esc(LIVE.source)+(LIVE.updated?', updated '+esc(LIVE.updated):'')+'. Country briefs and market alerts are researched facts with sources. <a href="#dev">Connection details</a>';}
+function updateNotice(){var n=$('#notice');if(!n)return;
+  if(DATA_STATUS==='sample'){if(LIVE.loading)n.textContent='Loading supply data';else if(LIVE.failed)n.textContent='Live supply data could not be loaded, so you are looking at sample data. The page keeps trying.';return}
+  n.innerHTML='Live data from '+esc(LIVE.source)+(LIVE.updated?', updated '+esc(LIVE.updated):'')+'.'+(DATA_STATUS==='mixed'?' Rows marked Sample are still sample data where the app has no data yet.':'')+(LIVE.failed?' Data may be out of date.':'')+' Country briefs and market alerts are researched facts with sources. <a href="#dev">Connection details</a>'}
 var feedTimer=null;
 function connectApp(opts){
   opts=opts||{};if(!opts.url)return Promise.reject(new Error('Give the app feed url.'));
-  function pull(){return fetch(opts.url,{headers:opts.headers||{},credentials:opts.credentials||'same-origin'}).then(function(r){if(!r.ok)throw new Error('The app feed returned '+r.status+'.');return r.json()}).then(function(d){return acceptData(d,true)}).catch(function(e){toast('Could not reach the CryoChain app feed. '+e.message);emit('error',{message:e.message})})}
+  function pull(){return fetch(opts.url,{headers:opts.headers||{},credentials:opts.credentials||'same-origin'}).then(function(r){if(!r.ok)throw new Error('The app feed returned '+r.status+'.');return r.json()}).then(function(d){return acceptData(d,true)}).catch(function(e){LIVE.failed=true;LIVE.loading=false;updateNotice();toast('Live data could not be updated. Showing the last data we have.');emit('error',{message:e.message})})}
+  if(DATA_STATUS==='sample'){LIVE.loading=true;updateNotice()}
   clearInterval(feedTimer);if(opts.refreshSeconds)feedTimer=setInterval(pull,Math.max(30,+opts.refreshSeconds)*1000);
   return pull();
 }
