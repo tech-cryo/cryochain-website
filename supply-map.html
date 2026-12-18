@@ -576,11 +576,11 @@ window.CRYOCHAIN_CONFIG = {
 CryoChainApp.load({ lots, regions, hubs, need });
 CryoChainApp.on("select", e =&gt; openDetails(e));</pre>
         <p>Regions take <code>country, name, lat, lon</code> plus optional <code>notes, farmers, cold_hubs</code>. Lots take <code>product, country, region, grade, tons, harvest, pesticides, lab_tested, certifications, price_usd_kg</code>. Inside a React Native WebView or iframe, send <code>{ type: "cryochain:data", payload }</code> with postMessage; the map answers with select, filters, export and theme events. The full schema is in <code>CryoChainApp.schema</code>.</p>
-        <p style="margin-top:8px"><b>Claude.</b> 1. Add a route on your server that adds your Anthropic API key and forwards the request body to the Claude Messages API. Then set it before this page loads:</p>
+        <p style="margin-top:8px"><b>Claude.</b> This site already has a same-origin AI route at <code>/api/ai/messages</code>. Build a synopsis, then choose <b>Ask AI</b>. To use Claude, set <code>AI_PROVIDER=anthropic</code> and <code>ANTHROPIC_API_KEY</code> in the hosting environment:</p>
 <pre>&lt;script&gt;
 window.CRYOCHAIN_CONFIG = {
-  llmEndpoint: "/api/claude",
-  model: "claude-sonnet-5-5"
+  llmEndpoint: "/api/ai/messages",
+  model: "default"
 };
 &lt;/script&gt;</pre>
         <p>2. To let Claude query the map as tools, pass <code>CryoChainMarket.tools</code> in your request and answer each tool call with <code>CryoChainMarket.run(name, input)</code>. Tools: search_supply, country_profile, find_opportunities and set_view.</p>
@@ -2236,7 +2236,7 @@ function loadAppData(d,quiet){
   if(Array.isArray(d.regions))d.regions.forEach(function(g){var c=normCountry(g.country);if(!c||!g.name)return;var k=c+'|'+g.name;if(COUNTRIES[c].regions.indexOf(g.name)<0)COUNTRIES[c].regions.push(g.name);
     if(g.lat!=null&&g.lon!=null)REGION_GEO[k]=[+g.lat,+g.lon];REGION_INFO[k]=g});
   if(Array.isArray(d.hubs))HUBS=d.hubs.map(function(h){var c=normCountry(h.country);return c?{name:h.name||'Cold hub',c:c,region:h.region,lat:h.lat==null?null:+h.lat,lon:h.lon==null?null:+h.lon,capacity_tons:h.capacity_tons,temp_range:h.temp_range,status:h.status}:null}).filter(Boolean);
-  if(Array.isArray(d.lots)){var ok=d.lots.map(normLot).filter(Boolean);notes.push(ok.length+' of '+d.lots.length+' lots loaded');if(ok.length){if(!SAMPLE_BASE)SAMPLE_BASE=LOTS.filter(function(l){return !l.nd});var have={};ok.forEach(function(l){have[l.c+'|'+l.p]=1});var keep=SAMPLE_BASE.filter(function(l){return !have[l.c+'|'+l.p]});keep.forEach(function(l){l.s=true});LOTS=ok.concat(keep);DATA_STATUS=keep.length?'mixed':'live'}}
+  if(Array.isArray(d.lots)){var ok=d.lots.map(normLot).filter(Boolean);notes.push(ok.length+' of '+d.lots.length+' lots loaded');if(!SAMPLE_BASE)SAMPLE_BASE=LOTS.filter(function(l){return !l.nd});if(ok.length){var have={};ok.forEach(function(l){have[l.c+'|'+l.p]=1});var keep=SAMPLE_BASE.filter(function(l){return !have[l.c+'|'+l.p]});keep.forEach(function(l){l.s=true});LOTS=ok.concat(keep);DATA_STATUS=keep.length?'mixed':'live'}else{LOTS=[];DATA_STATUS='live'}}
   if(d.need&&typeof d.need==='object'){Object.keys(d.need).forEach(function(k){var c=normCountry(k);if(c){NEED[c]=Object.assign({},NEED[c]||{},d.need[k]);NEED_LIVE=true}})}
   if(d.briefs&&typeof d.briefs==='object'){Object.keys(d.briefs).forEach(function(k){var c=normCountry(k),b=d.briefs[k];if(c&&b&&b.facts){var keys=(b.sources||[]).map(function(s,i){var id=c+'app'+i;SRC[id]=[s.title||s.url||'CryoChain app',s.url||''];return id});BRIEFS[c]={tip:b.tip||'',facts:b.facts,food:b.food||'',logistics:b.logistics||[],src:keys}}})}
   LIVE.source=d.source||'the CryoChain app';LIVE.updated=(d.updated_at&&!isNaN(Date.parse(d.updated_at))?new Date(d.updated_at):new Date()).toLocaleString('en-US');LIVE.failed=false;LIVE.loading=false;
