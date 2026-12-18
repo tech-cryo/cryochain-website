@@ -15,6 +15,7 @@ import matter from "gray-matter";
 import { marked } from "marked";
 import sharp from "sharp";
 import { DEFAULT_TZ, validZone, toMoment, showDate } from "./time.mjs";
+import { injectMapKeys } from "./map-keys.mjs";
 
 const ROOT = process.cwd();
 const OUT = path.join(ROOT, "dist");
@@ -348,6 +349,9 @@ async function main() {
     : '<div class="empty-note"><h2>New articles are on the way</h2><p>Check back soon for field notes and plain guides from CryoChain.</p></div>');
   home = between(home, "HOME_TITLE", esc(settings.home_title || "Latest from Insights"));
   await fs.writeFile(path.join(OUT, "index.html"), home);
+
+  const mapPage = path.join(OUT, "supply-map.html");
+  if (await exists(mapPage)) await fs.writeFile(mapPage, injectMapKeys(await fs.readFile(mapPage, "utf8"), process.env.MAP_PUBLIC_KEYS));
 
   // RSS feed and sitemap
   const items = live.slice(0, 30).map((p) => `<item><title>${esc(p.title)}</title><link>${SITE}/insights-${p.slug}.html</link>` +

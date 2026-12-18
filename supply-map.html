@@ -601,7 +601,7 @@ window.CRYOCHAIN_CONFIG = {
 
 <script>
 /* CryoChain edits to the client page. SEN-158: libraries from this site. SEN-163: real supply feed, Sample tags, no data states (search this file for l.nd, SAMPLE_BASE, nv(, smp). SEN-164: real trucks (search for connectFleet, badT, fmtT, FLEET.stale). SEN-167: footer line (updateFooter). SEN-165: AI panel, now served by the Groq bridge (search for askClaude, claudeProblem, claudeWaitFor, claudeNote). */
-var KEYS = {}; /* Public signing keys from scripts/make-keys.mjs, for example { "k2026-12": { kty: "EC", crv: "P-256", x: "...", y: "..." } }. Empty means sample data only. */
+var KEYS = {}; /* Filled at build time from the MAP_PUBLIC_KEYS env var (the public JSON from scripts/make-keys.mjs, see scripts/map-keys.mjs). Empty means sample data only. */
 window.CRYOCHAIN_CONFIG = {
   libs: { xlsx: "/vendor/xlsx.full.min.js", jspdf: "/vendor/jspdf.umd.min.js" },
   llmEndpoint: "/api/ai/messages",
