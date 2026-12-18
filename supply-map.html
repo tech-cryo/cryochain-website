@@ -1530,7 +1530,7 @@ function renderOpportunities(o){
 }
 function typeText(el,text){if(RM){el.textContent=text;return}var i=0;el.textContent='';var step=Math.max(2,Math.ceil(text.length/90));(function tick(){i+=step;el.textContent=text.slice(0,i);if(i<text.length)setTimeout(tick,16)})()}
 var lastOpp=null;
-function clearSyn(){lastOpp=null;$('#synOut').innerHTML='';$('#claudeOut').innerHTML='';$('#claudeBox').hidden=true}
+function clearSyn(){lastOpp=null;$('#synOut').innerHTML='';$('#claudeOut').innerHTML='';$('#claudeBox').hidden=!CFG.llmEndpoint}
 function build(){
   var btn=$('#build');btn.disabled=true;$('#stripe').classList.add('run');
   $('#synOut').innerHTML='<p class="hint">Matching supply to your market…</p>';
@@ -2289,6 +2289,9 @@ window.CryoChainMarket={version:'1.0',tools:TOOLS,run:run,getView:viewSummary,se
 
 if(CFG.audience)S.lens=AUDIENCE[String(CFG.audience).toLowerCase().replace(/\s+/g,'_')]||S.lens;S.metric={gov:'supply',proc:'gradeA',inst:'supply',exp:'value'}[S.lens];$$('#metricSeg button').forEach(function(b){b.setAttribute('aria-pressed',b.getAttribute('data-m')===S.metric?'true':'false')});
 buildFilters();buildMap();syncMarket(true);render();
+$('#claudeBox').hidden=!CFG.llmEndpoint;
+$('#askClaude').hidden=!CFG.llmEndpoint;
+$('#claudeHint').textContent=CFG.llmEndpoint?'Ask AI to write a brief from the current map view.':'Copy the brief and paste it into an AI assistant.';
 if(EXT.lots||EXT.regions||EXT.hubs||EXT.need)loadAppData(EXT,true);
 if(CFG.appFeed&&CFG.appFeed.url)connectApp(CFG.appFeed);
 initFleet();
