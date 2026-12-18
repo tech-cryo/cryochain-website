@@ -1,7 +1,7 @@
 // Run with: npm test
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLimiter, memoryBackend, clientIp, ipGroup, LIMITS } from "./ratelimit.js";
+import { createLimiter, memoryBackend, clientIp, ipGroup, LIMITS, getBackend } from "./ratelimit.js";
 
 function fakeRes() {
   const res = { headers: {}, code: 200, body: null };
@@ -64,6 +64,36 @@ test("store down: claude fails closed, feeds fail open", async () => {
   assert.equal(await limit(req("5.5.5.5"), a, { name: "claude" }), false);
   assert.equal(a.code, 503);
   assert.equal(await limit(req("5.5.5.5"), fakeRes(), { name: "fleet" }), true);
+});
+
+test("Vercel without Redis uses bounded in-memory counters for rate limits and daily caps", async () => {
+  const previous = {
+    VERCEL: process.env.VERCEL,
+    UPSTASH_REDIS_REST_URL: process.env.UPSTASH_REDIS_REST_URL,
+    UPSTASH_REDIS_REST_TOKEN: process.env.UPSTASH_REDIS_REST_TOKEN,
+    KV_REST_API_URL: process.env.KV_REST_API_URL,
+    KV_REST_API_TOKEN: process.env.KV_REST_API_TOKEN,
+  };
+  try {
+    process.env.VERCEL = "1";
+    for (const key of Object.keys(previous).slice(1)) delete process.env[key];
+    const backend = getBackend();
+    assert.ok(backend);
+    assert.equal((await backend.check("daily-test", 1, 86400)).success, true);
+    assert.equal((await backend.check("daily-test", 1, 86400)).success, false);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("memory cleanup keeps daily counters while pruning expired minute windows", async () => {
+  const backend = memoryBackend();
+  await backend.check("daily", 1, 86400);
+  for (let i = 0; i < 255; i++) await backend.check(`minute-${i}`, 2, 60);
+  assert.equal((await backend.check("daily", 1, 86400)).success, false);
 });
 
 test("a bad cookie value is replaced, and set cookie is HttpOnly", async () => {

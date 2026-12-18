@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node scripts/build-insights.mjs",
     "admin:local": "npx decap-server@3.11.3",
-    "test": "node --test api/ scripts/verify/"
+    "test": "node --test api/**/*.test.js scripts/verify/*.test.js"
   },
   "engines": {
     "node": ">=20"

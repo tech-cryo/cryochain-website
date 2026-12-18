@@ -1,10 +1,11 @@
 // Shared rate limiter for the public landing endpoints (SEN-157).
 // Every function under api/ calls limit() first. A visitor is counted two ways: by network address and by an
 // anonymous cookie id. If either count is over the limit the request is refused (the stricter result wins).
-// Vercel functions keep no memory between calls, so the counters live in Redis (Upstash).
+// Redis provides shared counters when configured. Without it, a bounded process-local store supports trials and
+// development; on serverless hosts those counters are best-effort and are not shared across instances.
 import crypto from "node:crypto";
 
-// Named presets. Callers may override max and windowSec. failClosed means: refuse when Redis is down.
+// Named presets. Callers may override max and windowSec. failClosed means: refuse when the counter store fails.
 export const LIMITS = {
   claude: { max: 10, windowSec: 60, failClosed: true },
   fleet: { max: 12, windowSec: 60, failClosed: false },
@@ -40,19 +41,29 @@ function readCookie(req) {
   return m && COOKIE_RE.test(m[1]) ? m[1] : null;
 }
 
-// In memory sliding window. Used by tests and by local development only, never on Vercel.
-export function memoryBackend() {
+// In-memory sliding window. Bounded because request identities are untrusted input.
+export function memoryBackend({ maxKeys = 50000 } = {}) {
   const hits = new Map();
+  let checks = 0;
   return {
     async check(key, max, windowSec) {
       const now = Date.now(), span = windowSec * 1000;
-      const list = (hits.get(key) || []).filter((t) => now - t < span);
+      if (++checks % 256 === 0) {
+        for (const [storedKey, entry] of hits) {
+          const active = entry.times.filter((t) => now - t < entry.span);
+          if (active.length) hits.set(storedKey, { times: active, span: entry.span });
+          else hits.delete(storedKey);
+        }
+      }
+      const prior = hits.get(key);
+      const list = (prior?.times || []).filter((t) => now - t < span);
       if (list.length >= max) {
-        hits.set(key, list);
+        hits.set(key, { times: list, span });
         return { success: false, reset: list[0] + span };
       }
+      if (!hits.has(key) && hits.size >= maxKeys) throw new Error("In-memory rate-limit capacity reached.");
       list.push(now);
-      hits.set(key, list);
+      hits.set(key, { times: list, span });
       return { success: true, reset: list[0] + span };
     },
   };
@@ -86,8 +97,8 @@ let defaultBackend;
 function pickBackend() {
   if (defaultBackend !== undefined) return defaultBackend;
   defaultBackend = upstashBackend();
-  // Local development only: no Redis variables and not running on Vercel.
-  if (!defaultBackend && !process.env.VERCEL) defaultBackend = memoryBackend();
+  // Redis is optional for now. Process-local counters are best-effort on serverless hosts.
+  if (!defaultBackend) defaultBackend = memoryBackend();
   return defaultBackend;
 }
 
@@ -117,7 +128,7 @@ export function createLimiter({ backend, log = console.error } = {}) {
     let results;
     try {
       const b = backend || pickBackend();
-      if (!b) throw new Error("Redis is not configured.");
+      if (!b) throw new Error("The counter store is unavailable.");
       results = await Promise.all([b.check(ipKey, max, windowSec), ...(vidKey ? [b.check(vidKey, max, windowSec)] : [])]);
     } catch (e) {
       log(`ratelimit: store failed for "${name}": ${e && e.message}`);

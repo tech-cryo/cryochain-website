@@ -15,7 +15,7 @@ export default async function handler(req, res) {
 
 | name | limit | if Redis is down |
 |---|---|---|
-| `claude` | 10 per 60 s | refuse with 503 (fail closed) |
+| `claude` | 10 per 60 s | bounded in-memory fallback; capacity errors refuse with 503 |
 | `fleet` | 12 per 60 s | allow, log the failure (fail open) |
 | `supply` | 6 per 60 s | allow, log the failure (fail open) |
 
@@ -32,7 +32,7 @@ Override with `limit(req, res, { name: "x", max: 5, windowSec: 30, failClosed: t
 
 1. In Vercel, add the **Upstash Redis** integration from the Marketplace to the project. It sets `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`, or the `KV_REST_API_URL` and `KV_REST_API_TOKEN` pair. The limiter reads both. Confirm the names in the Vercel dashboard after connecting.
 2. Optional: set `RATELIMIT_SALT` to long random text.
-3. On Vercel with no Redis variables the limiter treats the store as down (so `claude` refuses). Outside Vercel it uses an in memory store, for local work only.
+3. Redis is optional. Without Redis, a bounded in-memory store is used on Vercel and locally. On Vercel it is per warm function instance, resets on cold starts, and does not enforce a global limit or daily spend cap. Use provider-side budget controls until a shared store is configured.
 
 ## Check it
 

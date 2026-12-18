@@ -1,6 +1,8 @@
 # AI bridge (SEN-160)
 
-`POST /api/ai/messages` (`api/ai/messages.js`). The browser never calls the AI provider. Only this function holds `GROQ_API_KEY`. The provider is chosen by `AI_PROVIDER`: `groq` (default, an OpenAI compatible API at `https://api.groq.com/openai/v1/chat/completions`, key `GROQ_API_KEY`) or `anthropic` (Claude Messages API, key `ANTHROPIC_API_KEY`). The page asks for the model `default`, and the server turns that into `AI_DEFAULT_MODEL` or the first model on the allowlist, so switching provider is a settings change only. The file `api/ai/messages.js` translates between the simple shape the page uses and the provider's shape, so the page does not care which provider is behind it.
+`POST /api/ai/messages` (`api/ai/messages.js`). The browser never calls the AI provider. Provider keys stay in this function. The provider is chosen by `AI_PROVIDER`: `groq` (default, an OpenAI compatible API at `https://api.groq.com/openai/v1/chat/completions`, key `GROQ_API_KEY`) or `anthropic` (Claude Messages API, key `ANTHROPIC_API_KEY`). The page asks for the model `default`, and the server turns that into `AI_DEFAULT_MODEL` or the first model on the allowlist, so switching provider is a settings change only. The file `api/ai/messages.js` translates between the simple shape the page uses and the provider's shape, so the page does not care which provider is behind it.
+
+Redis is optional. When configured, limits are shared through Upstash. Otherwise, the function uses a bounded in-memory store for the per-minute rate limit and daily cap. On Vercel, counters are per warm function instance, can reset on cold starts, and do not provide a global spending limit. Set provider-side spending limits while running without a shared store.
 
 Request the page sends: `{ model, max_tokens, system, messages: [{ role: "user", content: "<text>" }] }`. The server sends the provider `messages` with the system text first, and `max_completion_tokens` set to the capped value.
 Reply: `{ content: [{ type: "text", text }], stop_reason, model }`. `stop_reason` is `max_tokens` when the answer was cut off.
@@ -11,7 +13,7 @@ Reply: `{ content: [{ type: "text", text }], stop_reason, model }`. `stop_reason
 |---|---|
 | Method | POST only, otherwise 405 |
 | Origin | `Origin` (or `Referer`) host must equal our host. Missing or other host: 403. A first filter only |
-| Limit | 10 a minute per visitor (SEN-157). 429 with `Retry-After`. If Redis is down: 503 |
+| Limit | 10 a minute per visitor (SEN-157). 429 with `Retry-After`. Without Redis, the bounded per-instance store applies best-effort limits |
 | Body | JSON, at most `AI_MAX_BODY_BYTES` (default 128 KB), 1 to 20 messages, text only. Otherwise 413 or 400 |
 | Model | Must be in `AI_MODEL_ALLOWLIST` (default `openai/gpt-oss-120b,openai/gpt-oss-20b`). Otherwise 400 |
 | Tokens | `max_tokens = min(requested, 2000)`. Missing becomes 2000 |
