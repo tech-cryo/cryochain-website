@@ -25,6 +25,7 @@
       "required": ["product", "country", "region", "grade", "tons", "farmers"],
       "properties": {
         "product": { "type": "string", "maxLength": 80, "description": "Catalog product name. SM2 maps app products to the map catalog." },
+        "category": { "type": "string", "maxLength": 40, "description": "The app's own category name. The page adds a category it does not know." },
         "country": { "$ref": "#/$defs/country" },
         "region": { "type": "string", "maxLength": 40 },
         "grade": { "enum": ["A", "B"] },

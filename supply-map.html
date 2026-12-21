@@ -625,6 +625,8 @@ var CAT_ORDER = [0,1,5,6,2,3,4];
 function isProduce(p){return p.cat<2||p.cat>4}
 var CAT_DESC = ['Mangoes, pineapples, papaya, bananas and more.','Tomatoes, peppers, okra, garden eggs and leafy greens.','Poultry, beef, lamb, pork and fresh fish, kept chilled or frozen.','Fresh eggs from local farms, kept cool all the way.','Fresh milk, yogurt and local cheese such as wagashi.','Yam, cassava, cocoyam and sweet potato, kept cool.','Cashews, shea, groundnuts, kola and tiger nuts, stored dry.'];
 var CAT_L = ['#E66F24','#6BA832','#B23A48','#D9B12C','#7A6FBF','#8B5A2B','#16968F'], CAT_D = ['#F29A55','#8CC456','#E0707D','#E8C85A','#A79DE3','#C4935F','#4CC2BB'];
+var EXTRA_CAT_L=['#2F7FBF','#C2528B','#7C8B2E','#B8741A','#4A6FA5','#A0522D','#3E9C6B','#9A5FC4'], EXTRA_CAT_D=['#6FB1E8','#E589B8','#B4C45A','#E5A154','#86A5D6','#D18A63','#74CC9D','#C79BE8'];
+var CAT_KIND={};
 function cvar(i){return 'var(--c'+i+')'}
 var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 var $ = function(s,el){return (el||document).querySelector(s)};
@@ -1195,7 +1197,7 @@ function renderKPIs(a){
 
 /* ---------- Category mix ---------- */
 function renderMix(){
-  var a=agg(filtered(S,{cats:true})), bar=$('#mixbar'), tot=a.t||1, fresh=!bar.children.length;
+  var a=agg(filtered(S,{cats:true})), bar=$('#mixbar'), tot=a.t||1, fresh=bar.children.length!==CAT_ORDER.length;
   if(fresh) bar.innerHTML=CAT_ORDER.map(function(i){var n=CATS[i];return '<button type="button" data-cat="'+i+'" style="--cc:'+cvar(i)+';flex-grow:0"><span class="sr">'+n+'</span></button>'}).join('');
   bar.classList.toggle('has-sel',S.cats.size>0);
   var apply=function(){CATS.forEach(function(n,i){var b=bar.querySelector('[data-cat="'+i+'"]');b.style.flexGrow=a.byCat[i];b.title=n+': '+n0(a.byCat[i])+' tons, '+pct(a.byCat[i]/tot)+'. '+CAT_DESC[i];b.setAttribute('aria-pressed',S.cats.has(String(i))?'true':'false');b.setAttribute('aria-label',n+', '+n0(a.byCat[i])+' tons')})};
@@ -1855,7 +1857,7 @@ function cleanFleet(d){
       cap:fNum(t.capacity_tons,0,60),load:fNum(t.load_tons,0,60),updated:fStr(t.updated_at,40)}}).filter(Boolean);
   var tids={};trucks.forEach(function(t){tids[t.id]=1});
   var jobs=(Array.isArray(d.jobs)?d.jobs.slice(0,2000):[]).map(function(j){if(!j)return null;var id=fId(j.id),pu=fPlace(j.pickup),de=fPlace(j.delivery);if(!id||!pu||!de)return null;
-    var p=findProduct(j.product), ci=p?p.cat:CATS.map(function(c){return c.toLowerCase()}).indexOf(String(j.category||'').toLowerCase());
+    var p=findProduct(j.product), ci=p?p.cat:catIndex(j.category);
     var tr=Array.isArray(j.temp_range_c)?[fNum(j.temp_range_c[0],-40,40),fNum(j.temp_range_c[1],-40,40)]:null;
     return {id:id,truck:fId(j.truck_id),status:fEnum(j.status,FLEET_ENUM.job,'scheduled'),product:p?p.name:(fStr(j.product,40)||'Mixed load'),pid:p?p.id:null,cat:ci>=0?ci:null,
       lot:fId(j.lot_id),tons:fNum(j.tons,0,60),pickup:pu,delivery:de,temp:tr&&tr[0]!=null&&tr[1]!=null?tr:null,progress:fNum(j.progress,0,1),eta:fStr(j.eta,40),kind:fEnum(j.kind,['domestic','export'],'domestic')}}).filter(Boolean);
@@ -2207,14 +2209,27 @@ function emit(type,payload){
   try{if(window.parent!==window&&CFG.parentOrigin)window.parent.postMessage(msg,CFG.parentOrigin)}catch(e){}
 }
 function normCountry(x){if(!x)return null;x=String(x).trim();if(COUNTRIES[x.toUpperCase()])return x.toUpperCase();var lx=x.toLowerCase().replace(/[’']/g,"'");return Object.keys(COUNTRIES).find(function(c){return COUNTRIES[c].n.toLowerCase().replace(/[’']/g,"'")===lx})||null}
+/* Categories the page does not know yet (SEN-179): the app sends its own category names, so a new name is added to the list, with a colour, a description and a place in the order, instead of being filed under Vegetables. */
+function cleanCatName(x){return String(x==null?'':x).replace(/[^A-Za-z0-9 &,'()\/.+-]/g,'').replace(/\s+/g,' ').trim().slice(0,40)}
+function catKindFor(name){return /grain|cereal|pulse|legume|staple/i.test(name)?'staple':/root|tuber/i.test(name)?'tuber':'veg'}
+function catIndex(raw){
+  var n=cleanCatName(raw);if(!n)return -1;
+  var ln=n.toLowerCase(), i=CATS.map(function(c){return c.toLowerCase()}).indexOf(ln);if(i>=0)return i;
+  i=CATS.length;var k=i-7;if(i>=7+EXTRA_CAT_L.length*4)return -1;
+  CATS.push(n);CAT_DESC.push('Products the CryoChain app lists in this category.');CAT_ORDER.push(i);
+  CAT_L.push(EXTRA_CAT_L[k%EXTRA_CAT_L.length]);CAT_D.push(EXTRA_CAT_D[k%EXTRA_CAT_D.length]);CAT_KIND[i]=catKindFor(n);
+  var st=document.getElementById('dynCatStyle');if(!st){st=document.createElement('style');st.id='dynCatStyle';document.head.appendChild(st)}
+  st.textContent+=':root{--c'+i+':'+CAT_L[i]+'}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--c'+i+':'+CAT_D[i]+'}}:root[data-theme="dark"]{--c'+i+':'+CAT_D[i]+'}';
+  return i;
+}
 function normProduct(r){
   var key=String(r.product_id||r.product||'').trim();if(!key)return null;
   if(PBYID[key])return PBYID[key];
   var lk=key.toLowerCase(), hit=PRODUCTS.find(function(p){return p.name.toLowerCase()===lk})||PRODUCTS.find(function(p){return p.alias.toLowerCase().split(/[;,]/).some(function(a){return a.replace(/\(.*\)/,'').trim()===lk})});
   if(hit)return hit;
-  var ci=CATS.map(function(c){return c.toLowerCase()}).indexOf(String(r.category||'').toLowerCase());if(ci<0)ci=1;
+  var ci=catIndex(r.category);if(ci<0)ci=1;
   var p={id:'APP'+(PRODUCTS.length+1),name:key,cat:ci,sub:r.subcategory||CATS[ci],storage:r.storage||'Chilled',tmin:r.temp_min_c==null?null:+r.temp_min_c,tmax:r.temp_max_c==null?null:+r.temp_max_c,frz:r.frozen_c==null?null:+r.frozen_c,alias:r.other_names||''};
-  p.kind=ci===0?'fruit':ci===1?'veg':ci===2?'meat':['','','','eggs','dairy','tuber','nut'][ci];p.hay=(p.name+' '+p.alias+' '+p.sub+' '+CATS[ci]).toLowerCase();
+  p.kind=ci>=7?CAT_KIND[ci]:ci===0?'fruit':ci===1?'veg':ci===2?'meat':['','','','eggs','dairy','tuber','nut'][ci];p.hay=(p.name+' '+p.alias+' '+p.sub+' '+CATS[ci]).toLowerCase();
   PRODUCTS.push(p);PBYID[p.id]=p;PBYNAME[p.name]=p;return p;
 }
 function parseHarvest(h){if(Array.isArray(h)&&h.length===2)return [+h[0],+h[1]];if(!h||/year/i.test(h))return [1,12];var m=String(h).match(/([A-Za-z]{3})\w*\s+to\s+([A-Za-z]{3})/);if(m){var a=MONTHS.indexOf(m[1][0].toUpperCase()+m[1].slice(1,3).toLowerCase())+1,b=MONTHS.indexOf(m[2][0].toUpperCase()+m[2].slice(1,3).toLowerCase())+1;if(a&&b)return [a,b]}return [1,12]}
