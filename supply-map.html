@@ -315,6 +315,8 @@ footer a{color:var(--accent)}
 .qstep h3{display:flex;align-items:center;gap:8px;font-size:13.5px;margin-bottom:9px}
 .qn{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#1873B4;color:#FFFFFF;font-size:12px}
 .qflags,.qcats{display:flex;flex-wrap:wrap;gap:7px}
+/* SEN-179: the app sends no grade, so grade parts are hidden when no real lot has one */
+.nograde #fgGrade,.nograde [data-m="gradeA"],.nograde table.lots th:nth-child(3),.nograde table.lots td:nth-child(3){display:none}
 .qbtn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--chip);border-radius:8px;padding:6px 11px 6px 8px;cursor:pointer;font-size:13px;text-align:left;transition:border-color .2s,background .2s,box-shadow .2s,transform .15s}
 .qbtn:hover{border-color:var(--accent);transform:translateY(-1px)}
 .qbtn svg.flag{width:27px;height:18px;flex:none;border-radius:2px;display:block}
@@ -453,7 +455,7 @@ footer a{color:var(--accent)}
 
     <div class="fgroup"><h3>Category</h3><div id="fCats" class="catlist"></div><p class="hint">Pick one or more. With none picked you see all seven.</p></div>
 
-    <div class="fgroup"><h3>Grade</h3><div class="chips" id="fGrades"></div>
+    <div class="fgroup" id="fgGrade"><h3>Grade</h3><div class="chips" id="fGrades"></div>
       <p class="hint">Only Grade A and Grade B lots are listed.</p></div>
 
     <div class="fgroup">
@@ -916,7 +918,7 @@ function passes(l,st,ign){
   if(!ign.countries && st.countries.size && !st.countries.has(l.c)) return false;
   if(!ign.countries && st.regions.size && !st.regions.has(l.c+'|'+l.r)) return false;
   if(!ign.cats && st.cats.size && !st.cats.has(String(p.cat))) return false;
-  if(!st.grades.has(l.g)) return false;
+  if(l.g&&!st.grades.has(l.g)) return false;
   var ok=true; st.rules.forEach(function(r){if(!meetsM(l,r))ok=false}); if(!ok) return false;
   if(st.excludePest.size && l.pest.some(function(x){return st.excludePest.has(x)})) return false;
   if(st.tested && !l.rt) return false;
@@ -945,6 +947,8 @@ function countTo(el,to,f){
   (function step(t){var k=Math.min(1,(t-t0)/d), e=1-Math.pow(1-k,3);el.textContent=f(from+(to-from)*e);if(k<1)requestAnimationFrame(step)})(t0);
 }
 function toast(msg){var t=$('#toast');t.textContent=msg;t.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(function(){t.classList.remove('on')},2600)}
+var GRADE_ON=true;
+function setGradeOn(){GRADE_ON=LOTS.some(function(l){return !l.s&&l.g});document.body.classList.toggle('nograde',!GRADE_ON);if(!GRADE_ON){if(S&&S.metric==='gradeA')S.metric='supply';if(S&&S.grades)S.grades=new Set(['A','B'])}}
 function isDark(){var th=document.documentElement.getAttribute('data-theme');if(th)return th==='dark';return window.matchMedia('(prefers-color-scheme: dark)').matches}
 function hex2rgb(h){h=h.replace('#','');return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]}
 function mix(a,b,t){var x=hex2rgb(a),y=hex2rgb(b);return 'rgb('+[0,1,2].map(function(i){return Math.round(x[i]+(y[i]-x[i])*t)}).join(',')+')'}
@@ -1169,7 +1173,7 @@ function showRoutes(c){
 function regionHTML(k){
   var d=regAgg[k],p=k.split('|'),info=REGION_INFO[k]||{};
   var h='<div class="regcard"><h3>'+esc(p[1])+', '+esc(COUNTRIES[p[0]].n)+'</h3>';
-  h+=d?'<p style="margin-top:4px">'+n0(d.t)+' tons in '+d.lots+(d.lots===1?' lot':' lots')+' from '+compact(d.farmers)+' farmers, '+pct(d.t?d.tA/d.t:0)+' Grade A.</p><p style="margin-top:6px">'+topList(d.byP,5)+'</p>':'<p class="hint">No lots match your filters in this region.</p>';
+  h+=d?'<p style="margin-top:4px">'+n0(d.t)+' tons in '+d.lots+(d.lots===1?' lot':' lots')+' from '+compact(d.farmers)+' farmers'+(GRADE_ON?', '+pct(d.t?d.tA/d.t:0)+' Grade A':'')+'.</p><p style="margin-top:6px">'+topList(d.byP,5)+'</p>':'<p class="hint">No lots match your filters in this region.</p>';
   if(info.notes)h+='<p style="margin-top:8px">'+esc(info.notes)+'</p>';
   var hubs=(info.cold_hubs||[]).concat(HUBS.filter(function(x){return x.c===p[0]&&x.region===p[1]}));
   if(hubs.length)h+='<h4 style="font-size:12.5px;margin-top:10px">Cold hubs</h4><ul>'+hubs.map(function(x){return '<li>'+esc(x.name)+(x.capacity_tons?', '+n0(x.capacity_tons)+' tons':'')+(x.temp_range?', '+esc(x.temp_range):'')+(x.status?', '+esc(x.status):'')+'</li>'}).join('')+'</ul>';
@@ -1388,6 +1392,7 @@ function renderLots(lots){
 function csv(){
   var head=['lot_id','product','category','country','region','grade','tons','harvest','storage','keep_at','pesticides','meets_us_rules','meets_eu_rules','lab_tested','organic','certifications','cold_pickup_ready','farm_gps','price_usd_kg','farmers','data_status'];
   var rows=curLots.map(function(l){var p=PBYID[l.p];return [l.id,p.name,CATS[p.cat],COUNTRIES[l.c].n,l.r,l.g,l.t,nv(l,'h',winText(l.h)),p.storage,keepAt(p),nv(l,'pest',l.pest.map(function(x){return PEST[x].n}).join('; ')),nv(l,'pest',meetsM(l,'US')),nv(l,'pest',meetsM(l,'EU')),nv(l,'rt',l.rt),nv(l,'org',l.org),l.certs.join('; '),nv(l,'cc',l.cc),nv(l,'gps',l.gps),nv(l,'price',l.price),l.farmers,l.s?'sample':'live']});
+  if(!GRADE_ON){head.splice(5,1);rows.forEach(function(r){r.splice(5,1)})}
   var text=[head].concat(rows).map(function(r){return r.map(function(v){v=String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')}).join('\n');
   download('CryoChain supply lots.csv',text,'text/csv');
 }
@@ -1418,7 +1423,7 @@ function renderLens(a){
     h='<div class="lenshead"><h2>Supply calendar</h2><p>Tons you can source each month, so you can plan steady runs for your lines.</p></div>'+
       '<div class="cal">'+a.months.map(function(v,i){return '<div data-h="'+(v/mx*100)+'" title="'+MONTHS[i]+': '+n0(v)+' tons'+CAT_ORDER.map(function(ci){var n=CATS[ci];var cv=a.monthsC[ci][i];return cv?', '+n.toLowerCase()+' '+compact(cv):''}).join('')+'">'+CAT_ORDER.map(function(ci){var cv=a.monthsC[ci][i];return cv?'<span style="flex:'+cv.toFixed(1)+' 1 0;background:'+cvar(ci)+'"></span>':''}).join('')+'</div>'}).join('')+'</div><div class="calx">'+MONTHS.map(function(m){return '<span>'+m[0]+'</span>'}).join('')+'</div>'+
       '<div class="calleg">'+CAT_ORDER.map(function(ci){var n=CATS[ci];return a.byCat[ci]?'<span><i class="cdot" style="--cc:'+cvar(ci)+'"></i>'+n+'</span>':''}).join('')+'</div>'+
-      '<h3 style="margin-top:14px">Largest Grade A lines</h3><div class="bars">'+top.map(function(x){var ci=PBYID[x[0]].cat;return '<div class="bar"><span class="nm"><span class="cdot" style="--cc:'+cvar(ci)+'"></span>'+esc(PBYID[x[0]].name)+'</span><span class="track"><span class="fill" style="background:'+cvar(ci)+'" data-w="'+(x[1]/(top[0][1]||1)*100)+'"></span></span><span class="vv">'+compact(x[1])+' t</span></div>'}).join('')+'</div>';
+      (GRADE_ON?'<h3 style="margin-top:14px">Largest Grade A lines</h3><div class="bars">'+top.map(function(x){var ci=PBYID[x[0]].cat;return '<div class="bar"><span class="nm"><span class="cdot" style="--cc:'+cvar(ci)+'"></span>'+esc(PBYID[x[0]].name)+'</span><span class="track"><span class="fill" style="background:'+cvar(ci)+'" data-w="'+(x[1]/(top[0][1]||1)*100)+'"></span></span><span class="vv">'+compact(x[1])+' t</span></div>'}).join('')+'</div>':'');
   } else if(S.lens==='inst'){
     var byCat=CATS.map(function(n,i){var t=0,pk=0;curLots.forEach(function(l){if(PBYID[l.p].cat===i){t+=l.t;if(l.cc)pk+=l.t}});return [n,t,pk]});
     var m2=Math.max.apply(null,byCat.map(function(x){return x[1]}))||1;
@@ -1430,7 +1435,7 @@ function renderLens(a){
     var ports=Object.keys(byPort).sort(function(x,y){return byPort[y]-byPort[x]}).slice(0,8);var m3=byPort[ports[0]]||1;
     var both=0;curLots.forEach(function(l){if(meetsM(l,'US')&&meetsM(l,'EU'))both+=l.t});
     h='<div class="lenshead"><h2>Port readiness</h2><p>Tons by nearest export port. Landlocked supply routes to the closest coastal port.</p></div>'+
-      '<div class="mini"><div><b data-cnt="'+both+'" data-f="c">0</b><span>Tons meeting US and EU</span></div><div><b data-cnt="'+a.tA+'" data-f="c">0</b><span>Grade A tons</span></div><div><b data-cnt="'+ports.length+'" data-f="n">0</b><span>Ports in use</span></div></div>'+
+      '<div class="mini"><div><b data-cnt="'+both+'" data-f="c">0</b><span>Tons meeting US and EU</span></div>'+(GRADE_ON?'<div><b data-cnt="'+a.tA+'" data-f="c">0</b><span>Grade A tons</span></div>':'')+'<div><b data-cnt="'+ports.length+'" data-f="n">0</b><span>Ports in use</span></div></div>'+
       '<div class="bars">'+ports.map(function(p){return '<div class="bar"><span class="nm">'+esc(p)+'</span><span class="track"><span class="fill" data-w="'+(byPort[p]/m3*100)+'"></span></span><span class="vv">'+compact(byPort[p])+' t</span></div>'}).join('')+'</div>'+
       '<p class="note">Meat, dairy, eggs and fish also need the exporting country on the importer’s approved list. Confirm before you quote.</p>';
   }
@@ -1517,14 +1522,14 @@ function renderOpportunities(o){
   if(o.type==='external'){
     h='<h3>Best fits for the '+esc(o.marketName)+'</h3>'+(o.lines.length?'':'<div class="empty">No lines pass this screen.</div>')+o.lines.map(function(x,i){
       return '<div class="opp" style="animation-delay:'+(i*110)+'ms;border-left-color:'+cvar(PBYID[x.id].cat)+'"><div class="top"><span><span class="rk">'+(i+1)+'</span><span class="nm">'+esc(x.name)+'</span></span><span class="dm'+(x.dem>=1?'':' md')+'">'+(x.dem>1?'Your need':x.dem>=1?'High demand':x.dem>=.6?'Steady demand':'Niche')+'</span></div>'+
-      '<div class="meta">'+n0(x.ok)+' tons pass the screen, '+pct(x.aS)+' Grade A, '+pct(x.rS)+' lab tested</div><div class="meta">From '+esc(names(x.top))+'. Harvest '+x.peak+'. Keep at '+esc(x.keep)+'.</div></div>'}).join('');
+      '<div class="meta">'+n0(x.ok)+' tons pass the screen, '+(GRADE_ON?pct(x.aS)+' Grade A, ':'')+pct(x.rS)+' lab tested</div><div class="meta">From '+esc(names(x.top))+'. Harvest '+x.peak+'. Keep at '+esc(x.keep)+'.</div></div>'}).join('');
   } else {
     h='<h3>Close your food gaps</h3>'+(o.gaps.length?o.gaps.map(function(x,i){
       return '<div class="opp" style="animation-delay:'+(i*110)+'ms;border-left-color:'+cvar(PBYNAME[x.name].cat)+'"><div class="top"><span><span class="rk">'+(i+1)+'</span><span class="nm">'+esc(x.name)+'</span></span><span class="dm">Gap '+compact(x.gap)+' t</span></div>'+
       '<div class="meta">'+(x.regional?n0(x.regional)+' tons available from '+esc(names(x.src))+', closing '+pct(x.cover)+' of the gap':'No regional lots match your filters')+'</div><div class="meta">Keep at '+esc(x.keep)+'.</div></div>'}).join(''):'<div class="empty">No staple gaps in this view.</div>')+
       '<h3 style="margin-top:12px">Grow exports</h3>'+(o.exports.length?o.exports.map(function(x,i){
       return '<div class="opp" style="animation-delay:'+((i+o.gaps.length)*110)+'ms;border-left-color:'+cvar(PBYID[x.id].cat)+'"><div class="top"><span><span class="rk">'+(i+1)+'</span><span class="nm">'+esc(x.name)+'</span></span><span class="dm'+(x.dem>=1?'':' md')+'">'+(x.dem>=1?'High demand':x.dem>=.6?'Steady demand':'Niche')+'</span></div>'+
-      '<div class="meta">'+n0(x.t)+' tons, '+n0(x.eu)+' meet EU rules, '+n0(x.us)+' meet US rules</div><div class="meta">'+pct(x.aS)+' Grade A. About '+usd(x.val)+' at farm gate prices.</div></div>'}).join(''):'<div class="empty">No export lines in this view.</div>');
+      '<div class="meta">'+n0(x.t)+' tons, '+n0(x.eu)+' meet EU rules, '+n0(x.us)+' meet US rules</div><div class="meta">'+(GRADE_ON?pct(x.aS)+' Grade A. ':'')+'About '+usd(x.val)+' at farm gate prices.</div></div>'}).join(''):'<div class="empty">No export lines in this view.</div>');
   }
   h+='<p class="narr" id="narr"></p>';
   out.innerHTML=h;
@@ -1554,14 +1559,14 @@ function viewSummary(){
     filters:{countries:Array.from(S.countries).map(function(c){return COUNTRIES[c].n}),regions:Array.from(S.regions).map(function(k){var p=k.split('|');return p[1]+', '+COUNTRIES[p[0]].n}),categories:Array.from(S.cats).map(function(i){return CATS[+i]}),grades:Array.from(S.grades),
       pesticide_rules:Array.from(S.rules),excluded_substances:Array.from(S.excludePest).map(function(x){return PEST[x].n}),lab_tested_only:S.tested,organic_only:S.organic,farm_gps_only:S.traced,cold_pickup_only:S.pickup,
       month:S.month?MONTHS[S.month-1]:'any',min_lot_tons:S.minTons,storage:Array.from(S.storage),certifications:Array.from(S.certs),search:S.q||null,products:Array.from(S.products).map(function(id){return PBYID[id].name})},
-    totals:{lots:a.lots,tons:Math.round(a.t),grade_a_tons:Math.round(a.tA),tons_meeting_us_rules:Math.round(a.us),tons_meeting_eu_rules:Math.round(a.eu),farm_gate_value_usd:Math.round(a.value),tons_lost_without_cold_storage:Math.round(a.loss),farmers:a.farmers},
-    by_country:Object.keys(a.byC).sort(function(x,y){return a.byC[y].t-a.byC[x].t}).map(function(c){var d=a.byC[c];return {country:COUNTRIES[c].n,ecowas:!!COUNTRIES[c].e,tons:Math.round(d.t),grade_a_share:+(d.t?d.tA/d.t:0).toFixed(2),farm_gate_value_usd:Math.round(d.value),top_products:Object.keys(d.byP).sort(function(x,y){return d.byP[y]-d.byP[x]}).slice(0,5).map(function(id){return {product:PBYID[id].name,tons:Math.round(d.byP[id])}})}})};
+    totals:{lots:a.lots,tons:Math.round(a.t),grade_a_tons:(GRADE_ON?Math.round(a.tA):null),tons_meeting_us_rules:Math.round(a.us),tons_meeting_eu_rules:Math.round(a.eu),farm_gate_value_usd:Math.round(a.value),tons_lost_without_cold_storage:Math.round(a.loss),farmers:a.farmers},
+    by_country:Object.keys(a.byC).sort(function(x,y){return a.byC[y].t-a.byC[x].t}).map(function(c){var d=a.byC[c];return {country:COUNTRIES[c].n,ecowas:!!COUNTRIES[c].e,tons:Math.round(d.t),grade_a_share:(GRADE_ON?+(d.t?d.tA/d.t:0).toFixed(2):null),farm_gate_value_usd:Math.round(d.value),top_products:Object.keys(d.byP).sort(function(x,y){return d.byP[y]-d.byP[x]}).slice(0,5).map(function(id){return {product:PBYID[id].name,tons:Math.round(d.byP[id])}})}})};
 }
 function oppForBrief(o){
   if(!o)return null;
-  if(o.type==='external')return {market:o.marketName,pesticide_screen:o.rules,stated_need:o.need,ranked_lines:o.lines.map(function(x){return {product:x.name,tons_passing_screen:Math.round(x.ok),grade_a_share:+x.aS.toFixed(2),lab_tested_share:+x.rS.toFixed(2),sources:x.top.map(function(c){return COUNTRIES[c].n}),harvest:x.peak,keep_at:x.keep,demand_signal:x.dem>=1?'high':x.dem>=.6?'steady':'niche',farm_gate_value_usd:Math.round(x.val),animal_product:x.animal}})};
+  if(o.type==='external')return {market:o.marketName,pesticide_screen:o.rules,stated_need:o.need,ranked_lines:o.lines.map(function(x){return {product:x.name,tons_passing_screen:Math.round(x.ok),grade_a_share:(GRADE_ON?+x.aS.toFixed(2):null),lab_tested_share:+x.rS.toFixed(2),sources:x.top.map(function(c){return COUNTRIES[c].n}),harvest:x.peak,keep_at:x.keep,demand_signal:x.dem>=1?'high':x.dem>=.6?'steady':'niche',farm_gate_value_usd:Math.round(x.val),animal_product:x.animal}})};
   return {country:o.countryName,stated_need:o.need,staple_gaps:o.gaps.map(function(x){return {product:x.name,estimated_need_tons:x.need,network_supply_tons:Math.round(x.sup),gap_tons:Math.round(x.gap),regional_tons_available:Math.round(x.regional),regional_sources:x.src.map(function(c){return COUNTRIES[c].n}),keep_at:x.keep}}),
-    export_lines:o.exports.map(function(x){return {product:x.name,tons:Math.round(x.t),tons_meeting_eu_rules:Math.round(x.eu),tons_meeting_us_rules:Math.round(x.us),grade_a_share:+x.aS.toFixed(2),farm_gate_value_usd:Math.round(x.val)}})};
+    export_lines:o.exports.map(function(x){return {product:x.name,tons:Math.round(x.t),tons_meeting_eu_rules:Math.round(x.eu),tons_meeting_us_rules:Math.round(x.us),grade_a_share:(GRADE_ON?+x.aS.toFixed(2):null),farm_gate_value_usd:Math.round(x.val)}})};
 }
 function brief(){
   var sys='You are a market analyst for CryoChain, a company that stores, moves and tracks fresh food from West African farms to buyers under cold chain. Use only the data provided and say when a figure is sample data. Use short paragraphs and bullet lists. Do not use tables, because the page cannot show them. Write for '+LENS_AUDIENCE[S.lens]+'. Identify concrete business opportunities where West African supply matches a food need in the reader’s market. Cover volumes, grades, pesticide compliance for the US and EU, seasonality, cold chain handling and the route to port. For governments, cover food security, farmer incomes, jobs and export earnings. Flag checks the reader must make, such as crop specific residue limits, approved country lists for meat, dairy, eggs and fish, the market access alerts, and corridor security in the country briefs. Treat country briefs as sourced facts and lots as sample data unless data_status says live. Use plain US English, short sentences, and no dashes as punctuation. Address the reader as you. End with three next steps.';
@@ -1632,7 +1637,7 @@ var TOOLS=[
 ];
 function run(name,input){
   input=input||{};
-  if(name==='search_supply'){var st=stateFrom(input);var a=agg(filtered(st));return {data_status:DATA_STATUS,lots:a.lots,tons:Math.round(a.t),grade_a_tons:Math.round(a.tA),tons_meeting_us_rules:Math.round(a.us),tons_meeting_eu_rules:Math.round(a.eu),farm_gate_value_usd:Math.round(a.value),
+  if(name==='search_supply'){var st=stateFrom(input);var a=agg(filtered(st));return {data_status:DATA_STATUS,lots:a.lots,tons:Math.round(a.t),grade_a_tons:(GRADE_ON?Math.round(a.tA):null),tons_meeting_us_rules:Math.round(a.us),tons_meeting_eu_rules:Math.round(a.eu),farm_gate_value_usd:Math.round(a.value),
     top_products:Object.keys(a.byP).sort(function(x,y){return a.byP[y]-a.byP[x]}).slice(0,15).map(function(id){return {product:PBYID[id].name,category:CATS[PBYID[id].cat],tons:Math.round(a.byP[id]),keep_at:keepAt(PBYID[id])}}),
     top_countries:Object.keys(a.byC).sort(function(x,y){return a.byC[y].t-a.byC[x].t}).slice(0,10).map(function(c){return {country:COUNTRIES[c].n,tons:Math.round(a.byC[c].t)}})}}
   if(name==='country_profile'){var cc=stateFrom({countries:[input.country]});var code=Array.from(cc.countries)[0];if(!code)return {error:'Unknown country. Use a West African country name or code.'};
@@ -2023,7 +2028,7 @@ function setTheme(v){
 }
 
 /* ---------- Shared records ---------- */
-function lotRecord(l){var p=PBYID[l.p];var acc=accessFor(l.c,p.name);return {lot_id:l.id,product:p.name,category:CATS[p.cat],country:COUNTRIES[l.c].n,region:l.r,grade:l.g,tons:l.t,harvest:nv(l,'h',winText(l.h)),storage:p.storage,keep_at:keepAt(p),
+function lotRecord(l){var p=PBYID[l.p];var acc=accessFor(l.c,p.name);return {lot_id:l.id,product:p.name,category:CATS[p.cat],country:COUNTRIES[l.c].n,region:l.r,grade:GRADE_ON?l.g:undefined,tons:l.t,harvest:nv(l,'h',winText(l.h)),storage:p.storage,keep_at:keepAt(p),
   pesticides:nv(l,'pest',l.pest.map(function(x){return PEST[x]?PEST[x].n:x}).join('; ')),meets_us_rules:nv(l,'pest',meetsM(l,'US')),meets_eu_rules:nv(l,'pest',meetsM(l,'EU')),market_alerts:acc.map(function(a){return a.note}).join(' '),lab_tested:nv(l,'rt',l.rt),organic:nv(l,'org',l.org),certifications:l.certs.join('; '),
   cold_pickup_ready:nv(l,'cc',l.cc),farm_gps:nv(l,'gps',l.gps),price_usd_kg:nv(l,'price',l.price),farmers:l.farmers,data_status:l.s?'sample':'live'}}
 var LENS_NAME={gov:'Government',proc:'Processor',inst:'Institutional buyer',exp:'Exporter'};
@@ -2051,9 +2056,9 @@ function exportExcel(){
   if(busyNow)return;var btn=$('#xlsxBtn');setBusy(true,btn,'Building Excel');
   loadLib('xlsx',function(){return !!window.XLSX}).then(function(){
     var X=window.XLSX, wb=X.utils.book_new(), lots=filtered(S), a=agg(lots), opp=currentOpp();
-    function sheet(name,rows,widths){var ws=X.utils.aoa_to_sheet(rows);if(widths)ws['!cols']=widths.map(function(w){return {wch:w}});X.utils.book_append_sheet(wb,ws,name)}
+    function sheet(name,rows,widths){if(!GRADE_ON){var gi=-1;rows=rows.map(function(r){if(gi<0&&Array.isArray(r)){var k=r.findIndex(function(v){return /^Grade A( share| tons)?$/.test(String(v))});if(k>=0){gi=k}}return (gi>=0&&Array.isArray(r)&&r.length>gi)?r.filter(function(v,j){return j!==gi}):r});if(gi>=0&&widths)widths=widths.filter(function(w,j){return j!==gi})}var ws=X.utils.aoa_to_sheet(rows);if(widths)ws['!cols']=widths.map(function(w){return {wch:w}});X.utils.book_append_sheet(wb,ws,name)}
     var sum=[['CryoChain West Africa Supply Synopsis Revision 1.0'],['Generated',STAMP()],['Data',DATA_STATUS==='sample'?'Sample data built on the CryoChain product catalog':(DATA_STATUS==='mixed'?'Some rows are sample data and are marked Sample. ':'')+'Live data from '+(LIVE.source||'the CryoChain app')+(LIVE.updated?', updated '+LIVE.updated:'')],['View',LENS_NAME[S.lens]],['Area',SCOPE_TEXT[S.scope]],[],['Filters','Setting']]
-      .concat(filterRows()).concat([[],['Totals','Value'],['Lots',a.lots],['Tons',Math.round(a.t)],['Grade A tons',Math.round(a.tA)],['Tons meeting US rules',Math.round(a.us)],['Tons meeting EU rules',Math.round(a.eu)],['Farm gate value, US dollars',Math.round(a.value)],['Tons lost each season without cold storage',Math.round(a.loss)],['Farmers',a.farmers],[],['Category','Tons','Share of tons']])
+      .concat(filterRows()).concat([[],['Totals','Value'],['Lots',a.lots],['Tons',Math.round(a.t)],]).concat(GRADE_ON?[['Grade A tons',Math.round(a.tA)]]:[]).concat([['Tons meeting US rules',Math.round(a.us)],['Tons meeting EU rules',Math.round(a.eu)],['Farm gate value, US dollars',Math.round(a.value)],['Tons lost each season without cold storage',Math.round(a.loss)],['Farmers',a.farmers],[],['Category','Tons','Share of tons']])
       .concat(CAT_ORDER.map(function(i){return [CATS[i],Math.round(a.byCat[i]),+(a.byCat[i]/(a.t||1)).toFixed(3)]}));
     sheet('Summary',sum,[44,48,14]);
     var recs=lots.map(lotRecord), head=recs.length?Object.keys(recs[0]):Object.keys(lotRecord(LOTS[0]));
@@ -2139,8 +2144,8 @@ function exportPDF(){
     /* 3. Map */
     y=slide('Where the supply is',METRIC_LABEL[S.metric]+'. Each country and region takes the color of its main category; deeper color means more.');
     var mw=452,mh=mw*560/900;if(img){doc.addImage(img,'PNG',M,y,mw,mh);draw(RULE);doc.rect(M,y,mw,mh,'S')}else{box(M,y,mw,mh);para('The map image could not be drawn in this browser.',M+20,y+40,mw-40,10,SLATE)}
-    var tx=M+mw+24,tw2=W-M-tx,ty=y+10;font(true,9);ink(SLATE);doc.text('Country',tx,ty);doc.text('Tons',tx+tw2-90,ty,{align:'right'});doc.text('Grade A',tx+tw2,ty,{align:'right'});ty+=6;draw(BLUE);doc.setLineWidth(1);doc.line(tx,ty,tx+tw2,ty);ty+=14;
-    Object.keys(a.byC).sort(function(p,q){return a.byC[q].t-a.byC[p].t}).slice(0,11).forEach(function(c){var d=a.byC[c];dot(tx+4,ty-3,topCat(d));font(false,9.5);ink(INK);doc.text(pdfSafe(COUNTRIES[c].n),tx+12,ty);doc.text(compact(d.t),tx+tw2-90,ty,{align:'right'});doc.text(pct(d.tA/(d.t||1)),tx+tw2,ty,{align:'right'});draw(RULE);doc.setLineWidth(0.5);doc.line(tx,ty+6,tx+tw2,ty+6);ty+=20});
+    var tx=M+mw+24,tw2=W-M-tx,ty=y+10;font(true,9);ink(SLATE);doc.text('Country',tx,ty);doc.text('Tons',tx+tw2-90,ty,{align:'right'});if(GRADE_ON)doc.text('Grade A',tx+tw2,ty,{align:'right'});ty+=6;draw(BLUE);doc.setLineWidth(1);doc.line(tx,ty,tx+tw2,ty);ty+=14;
+    Object.keys(a.byC).sort(function(p,q){return a.byC[q].t-a.byC[p].t}).slice(0,11).forEach(function(c){var d=a.byC[c];dot(tx+4,ty-3,topCat(d));font(false,9.5);ink(INK);doc.text(pdfSafe(COUNTRIES[c].n),tx+12,ty);doc.text(compact(d.t),tx+tw2-90,ty,{align:'right'});if(GRADE_ON)doc.text(pct(d.tA/(d.t||1)),tx+tw2,ty,{align:'right'});draw(RULE);doc.setLineWidth(0.5);doc.line(tx,ty+6,tx+tw2,ty+6);ty+=20});
     var cx=tx;ty+=6;CAT_ORDER.forEach(function(i){if(!a.byCat[i])return;font(false,8);var t2=pdfSafe(CATS[i]);var w2=doc.getTextWidth(t2);if(cx+w2+18>W-M){cx=tx;ty+=13}dot(cx+3,ty-2.5,i,3);ink(SLATE);doc.text(t2,cx+9,ty);cx+=w2+20});
 
     /* 4. Products by country */
@@ -2157,7 +2162,7 @@ function exportPDF(){
       y=slide('Opportunities for buyers in the '+opp.marketName,'Ranked by tons that pass the '+(opp.rules.join(' and ')||'market')+' screen, demand, grade and lab testing.');
       opp.lines.slice(0,5).forEach(function(x,i){var c=rgb(CAT_L[PBYID[x.id].cat]);box(M,y,W-2*M,50,MIST);fill(c);doc.rect(M,y,4,50,'F');font(true,11);ink(BLUE);doc.text(String(i+1),M+16,y+19);ink(NAVY);doc.text(pdfSafe(x.name),M+32,y+19);
         font(true,8.5);ink(SLATE);doc.text(pdfSafe(x.dem>1?'Your need':x.dem>=1?'High demand':x.dem>=0.6?'Steady demand':'Niche'),W-M-12,y+19,{align:'right'});
-        font(false,9);ink(INK);doc.text(pdfSafe(n0(x.ok)+' tons pass the screen, '+pct(x.aS)+' Grade A, '+pct(x.rS)+' lab tested. From '+names(x.top)+'. Harvest '+x.peak+'. Keep at '+x.keep+'.'),M+32,y+36,{maxWidth:W-2*M-48});y+=58});
+        font(false,9);ink(INK);doc.text(pdfSafe(n0(x.ok)+' tons pass the screen, '+(GRADE_ON?pct(x.aS)+' Grade A, ':'')+pct(x.rS)+' lab tested. From '+names(x.top)+'. Harvest '+x.peak+'. Keep at '+x.keep+'.'),M+32,y+36,{maxWidth:W-2*M-48});y+=58});
       if(!opp.lines.length)y=para('No lines pass this screen in the current view.',M,y+10,W-2*M,11,SLATE);
       para(narrative(opp),M,y+12,W-2*M,9.5,INK,false,1.4,8);
     } else {
@@ -2166,7 +2171,7 @@ function exportPDF(){
       opp.gaps.slice(0,4).forEach(function(x){var c=rgb(CAT_L[PBYNAME[x.name].cat]);box(M,y1,colW,50,MIST);fill(c);doc.rect(M,y1,4,50,'F');font(true,10.5);ink(NAVY);doc.text(pdfSafe(x.name),M+14,y1+18);font(true,8.5);ink(SLATE);doc.text(pdfSafe('Gap '+compact(x.gap)+' t'),M+colW-10,y1+18,{align:'right'});
         font(false,8.5);ink(INK);doc.text(doc.splitTextToSize(pdfSafe(x.regional?n0(x.regional)+' tons available from '+names(x.src)+', closing '+pct(x.cover)+' of the gap. Keep at '+x.keep+'.':'No regional lots match your filters.'),colW-24).slice(0,2),M+14,y1+33);y1+=58});
       opp.exports.slice(0,4).forEach(function(x){var c=rgb(CAT_L[PBYID[x.id].cat]),X0=M+colW+20;box(X0,y2,colW,50,MIST);fill(c);doc.rect(X0,y2,4,50,'F');font(true,10.5);ink(NAVY);doc.text(pdfSafe(x.name),X0+14,y2+18);
-        font(false,8.5);ink(INK);doc.text(doc.splitTextToSize(pdfSafe(n0(x.t)+' tons, '+n0(x.eu)+' meet EU rules, '+n0(x.us)+' meet US rules. '+pct(x.aS)+' Grade A, about '+usd(x.val)+' at farm gate prices.'),colW-24).slice(0,2),X0+14,y2+33);y2+=58});
+        font(false,8.5);ink(INK);doc.text(doc.splitTextToSize(pdfSafe(n0(x.t)+' tons, '+n0(x.eu)+' meet EU rules, '+n0(x.us)+' meet US rules. '+(GRADE_ON?pct(x.aS)+' Grade A, about ':'About ')+usd(x.val)+' at farm gate prices.'),colW-24).slice(0,2),X0+14,y2+33);y2+=58});
       para(narrative(opp),M,Math.max(y1,y2)+12,W-2*M,9.5,INK,false,1.4,7);
     }
 
@@ -2239,7 +2244,7 @@ function normLot(r,i){
   var p=normProduct(r), c=normCountry(r.country);if(!p||!c)return null;
   var region=String(r.region||COUNTRIES[c].regions[0]||'Unassigned').trim();
   if(COUNTRIES[c].regions.indexOf(region)<0)COUNTRIES[c].regions.push(region);
-  var g=String(r.grade||'B').toUpperCase().replace(/^GRADE\s*/,'');if(g!=='A'&&g!=='B')return null;
+  var g=String(r.grade||'').toUpperCase().replace(/^GRADE\s*/,'').trim();if(g&&g!=='A'&&g!=='B')return null;
   var pest=list(r.pesticides).map(function(n){var x=PESTICIDES.find(function(q){return q.n.toLowerCase()===n.toLowerCase()||q.id===n.toLowerCase()});return x?x.id:n});
   var K=KIND[p.kind]||KIND.veg;
   return {id:String(r.lot_id||r.id||('LIVE'+(i+1))),p:p.id,c:c,r:region,g:g,t:Math.max(0,+r.tons||0),h:parseHarvest(r.harvest),pest:pest,org:yes(r.organic),rt:yes(r.lab_tested),certs:list(r.certifications),
@@ -2255,7 +2260,7 @@ function loadAppData(d,quiet){
   if(d.need&&typeof d.need==='object'){Object.keys(d.need).forEach(function(k){var c=normCountry(k);if(c){NEED[c]=Object.assign({},NEED[c]||{},d.need[k]);NEED_LIVE=true}})}
   if(d.briefs&&typeof d.briefs==='object'){Object.keys(d.briefs).forEach(function(k){var c=normCountry(k),b=d.briefs[k];if(c&&b&&b.facts){var keys=(b.sources||[]).map(function(s,i){var id=c+'app'+i;SRC[id]=[s.title||s.url||'CryoChain app',s.url||''];return id});BRIEFS[c]={tip:b.tip||'',facts:b.facts,food:b.food||'',logistics:b.logistics||[],src:keys}}})}
   LIVE.source=d.source||'the CryoChain app';LIVE.updated=(d.updated_at&&!isNaN(Date.parse(d.updated_at))?new Date(d.updated_at):new Date()).toLocaleString('en-US');LIVE.failed=false;LIVE.loading=false;
-  updateNotice();buildFilters();syncMarket(false);render();
+  setGradeOn();updateNotice();buildFilters();syncMarket(false);render();
   if(!quiet)toast('Data loaded from '+LIVE.source+'.');
   var info={lots:LOTS.length,regions:Object.keys(REGION_INFO).length,hubs:HUBS.length,status:DATA_STATUS,notes:notes};emit('loaded',info);return info;
 }

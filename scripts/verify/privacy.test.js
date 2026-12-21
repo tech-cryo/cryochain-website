@@ -36,12 +36,15 @@ test("it finds fields that should never be public", () => {
   assert.equal(rules(scanData(bad, "fleet")).filter((r) => r === "field").length, 3);
 });
 
-test("it finds a region or row with fewer than 3 farmers, and grades other than A and B", () => {
+test("it finds a grade that is not A or B, and lets a row or region with one farmer through (SEN-179)", () => {
   const bad = structuredClone(supply);
   bad.lots[0].farmers = 2;
   bad.lots[1].grade = "C";
   bad.regions[0].farmers = 1;
-  assert.deepEqual(rules(scanData(bad, "supply")), ["grade", "small-cell", "small-cell"]);
+  assert.deepEqual(rules(scanData(bad, "supply")), ["grade"]);
+  const noGrade = structuredClone(supply);
+  delete noGrade.lots[0].grade;
+  assert.deepEqual(rules(scanData(noGrade, "supply")), [], "a lot with no grade is fine");
 });
 
 test("it reads an envelope and checks the scope", () => {

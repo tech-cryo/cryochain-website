@@ -34,14 +34,15 @@ Payload JSON: `{ "aud": "<landing host>", "iat": <seconds>, "exp": <seconds>, "s
 
 Top level: `lots`, `regions`, `hubs`, `sample`, `source`, `updated_at`. The page also reads `need` and `briefs`; we do not send them (see section 8).
 
-**A public "lot" is not an app lot.** The page treats each row as a lot. The public row is an aggregate: one row per country, region, product and grade. The app's real lots (`public.lots`) never leave the database.
+**A public "lot" is not an app lot.** The page treats each row as a lot. The public row is an aggregate: one row per country, region, product and unit (SEN-179; the app has no grade on listings). The app's real lots (`public.lots`) never leave the database.
 
 | Field | Type | Where it comes from | Fill |
 |---|---|---|---|
 | `product` | string | App product mapped to the map catalog (SM2) | yes |
 | `country` | two letter code | Mapped from region (SM2) | yes |
 | `region` | string | Mapped from farmer locality (SM2) | yes |
-| `grade` | `A` or `B` | Allocation or handover grade. Grade C is never sent | yes |
+| `grade` | `A` or `B` | Optional. The app sends none since SEN-179. Grade C is never sent | no |
+| `category` | text, max 40 | The app's own category name. A name the page does not know is added as a new category (SEN-179) | no |
 | `tons` | number | Sum of kg divided by 1000 | yes |
 | `farmers` | integer, 3 or more | Count of distinct farmers behind the row | yes |
 | `harvest` | `[first, last]` months | None in the app today | `null` until SM2 decides |
@@ -114,7 +115,7 @@ Decision for every field the public page can show. "Never" fields are not in the
 |---|---|---|
 | Farmer name, phone, id, wallet, address | never | Only counts |
 | Farm location | never | Region centre only |
-| Farmers count | public with floor | Hidden when fewer than 3 (section 7) |
+| Farmers count | public | No minimum (section 7) |
 | Driver name, phone, id | never | Not in any SQL output |
 | Truck plate, `trucks.name`, truck uuid | never | Opaque id and generated label |
 | Buyer name, id, address, wallet | never | Not in any SQL output |
@@ -124,8 +125,8 @@ Decision for every field the public page can show. "Never" fields are not in the
 | Truck position | rounded | 1 decimal degree; `null` when no active job |
 | Pickup point | rounded | Region centre |
 | Delivery point | rounded | City or region centre |
-| Tons | public | Summed per region, product, grade |
-| Grade A and B | public | Grade C never sent |
+| Tons | public | Summed per region, product, unit |
+| Grade | public, optional | Only A or B when sent. Grade C never sent. Without a grade the page hides the grade filter, metric, list and export columns |
 | Region, country, product | public | Catalog names |
 | Harvest window | public | When the app has it |
 | Price | public, rounded | Region average, 2 decimals, only above the floor |
@@ -139,9 +140,7 @@ Decision for every field the public page can show. "Never" fields are not in the
 
 ## 7. Small number rule
 
-* A row for a region and product is sent only when 3 or more distinct farmers contribute (grade is counted inside the row, so Grade A and Grade B of one cell both need their own 3 farmers).
-* Rows below the floor are dropped, not shown as a range. The region circle still shows if the region has 3 or more farmers across all products.
-* Same rule for the `farmers` count on a region.
+* There is no minimum number of farmers (decision in SEN-179, replaces the floor of 3). A row or region with one farmer is sent. Ids and coordinates stay hidden, but a lone farmer can be guessed. No replacement threshold is added.
 * Trucks: a region with one active truck is not a privacy problem by itself since positions are rounded to 11 km, but idle trucks never show a position, so depots stay hidden.
 
 ## 8. Not sent, and why
@@ -174,7 +173,7 @@ Please check these before SM2 to SM5 start.
 ## 10. Open product decisions
 
 * 11 km truck rounding and no idle position (this doc).
-* Floor of 3 farmers per cell (this doc).
+* No farmer floor (SEN-179).
 * Marking fallback rows Sample (rule 8).
 * IP plus cookie rate limit (item 3).
 * USD price source and rate (item 5).

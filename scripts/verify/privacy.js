@@ -39,8 +39,7 @@ export function scanData(data, kind) {
     }
   });
   if (kind === "supply") {
-    (data.lots || []).forEach((l, i) => { if (!(l.farmers >= 3)) add("small-cell", `data.lots[${i}]`, `only ${l.farmers} farmers`); if (l.grade !== "A" && l.grade !== "B") add("grade", `data.lots[${i}]`, `grade ${l.grade}`); });
-    (data.regions || []).forEach((r, i) => { if (r.farmers != null && !(r.farmers >= 3)) add("small-cell", `data.regions[${i}]`, `only ${r.farmers} farmers`); });
+    (data.lots || []).forEach((l, i) => { if (l.grade != null && l.grade !== "A" && l.grade !== "B") add("grade", `data.lots[${i}]`, `grade ${l.grade}`); });
   }
   return findings;
 }

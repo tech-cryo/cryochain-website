@@ -81,3 +81,12 @@ test("schema: a fleet job category is any short string, not a list of seven", ()
   assert.equal(validateData("fleet", fleet("Fruit")), null);
   assert.notEqual(validateData("fleet", fleet("y".repeat(41))), null);
 });
+
+test("schema: a lot may have no grade and one farmer (SEN-179), but a grade C is still refused", () => {
+  const { grade, ...noGrade } = lot;
+  assert.equal(validateData("supply", supply({ ...noGrade, farmers: 1 })), null);
+  const withRegion = { ...supply({ ...noGrade, farmers: 1 }), regions: [{ country: "GH", name: "Northern", lat: 9.4, lon: -1, farmers: 1 }] };
+  assert.equal(validateData("supply", withRegion), null);
+  assert.notEqual(validateData("supply", supply({ ...lot, grade: "C" })), null);
+  assert.notEqual(validateData("supply", supply({ ...noGrade, farmers: 0 })), null);
+});
