@@ -14,12 +14,13 @@ Reply: `{ content: [{ type: "text", text }], stop_reason, model }`. `stop_reason
 | Limit | 10 a minute per visitor (SEN-157). 429 with `Retry-After`. If Redis is down: 503 |
 | Body | JSON, at most `AI_MAX_BODY_BYTES` (default 128 KB), 1 to 20 messages, text only. Otherwise 413 or 400 |
 | Model | Must be in `AI_MODEL_ALLOWLIST` (default `openai/gpt-oss-120b,openai/gpt-oss-20b`). Otherwise 400 |
-| Tokens | `max_tokens = min(requested, 2000)`. Missing becomes 2000 |
-| Tools | Never forwarded. The provider request is built from the model, the capped token limit, the system text and the messages only. `stream` is off. For the `openai/gpt-oss` models it also sets `reasoning_effort: low` and `include_reasoning: false`, so the model's thinking does not eat the token cap or reach the visitor |
+| Tokens | `max_tokens = min(requested, AI_MAX_TOKENS)`. Missing becomes `AI_MAX_TOKENS`. `AI_MAX_TOKENS` is a whole number from 1000 to 8000, default 4000, recommended 3000 to 6000. A wrong value falls back to 4000. The ceiling of 8000 is fixed in the code and no setting lifts it. The page asks for 4000 too |
+| Effort | `AI_EFFORT` is `low`, `medium` or `high`, default `medium`. A wrong value falls back to `medium`. For Anthropic it is sent as `output_config.effort`. For Groq it is `reasoning_effort`. The page cannot choose it. Thinking cannot be switched off on Sonnet 5.5, so effort is the only control |
+| Tools | Never forwarded. The provider request is built from the model, the capped token limit, the system text and the messages only. `stream` is off. For the `openai/gpt-oss` models it also sets `reasoning_effort` (from `AI_EFFORT`) and `include_reasoning: false`, so the thinking never reaches the visitor. For Anthropic the request has no `thinking`, `budget_tokens`, `temperature`, `top_p` or `top_k` |
 | Daily cap | `AI_DAILY_CAP` calls a day in total. Over: 503 with `code: "daily_cap"` |
 | Kill switch | `SUPPLY_MAP_LIVE=false` gives 503 |
 | Provider busy | If the provider itself answers 429 (its own plan limit), the visitor gets 429 with `Retry-After` and `code: "provider_busy"`, so the page says the helper is busy and not that the visitor used up their 10 a minute |
-| Errors | Plain 502 message. No provider text, key or stack leaves the server. An empty provider answer is also a 502 |
+| Errors | Plain 502 message. No provider text, key or stack leaves the server. An empty provider answer is also a 502. The real reason is logged on the server only, as one line: `ai/messages: upstream failed: {"status","stop_reason","reason","model","effort","max_tokens"}`, where `reason` is `no text` when the reply held no answer. It never reaches the browser |
 | Logs | One JSON line: time, hashed visitor, model, input and output tokens, status. Never the prompt or the answer |
 
 `vercel.json` sets `maxDuration` 60 for this function. The provider call times out after 50 seconds.

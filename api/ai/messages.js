@@ -5,7 +5,14 @@
 // { content: [{ type: "text", text }], stop_reason } out), and this file translates to and from the provider.
 import { limit as defaultLimit, getBackend, visitorKey } from "../_lib/ratelimit.js";
 
-const HARD_MAX_TOKENS = 2000;
+// Token cap for one answer. The ceiling is fixed in code: a wrong AI_MAX_TOKENS can never lift it (SEN-180).
+const HARD_MAX_TOKENS = 8000;
+const MIN_MAX_TOKENS = 1000;
+const DEFAULT_MAX_TOKENS = 4000;
+// Thinking cannot be switched off on Sonnet 5.5, so effort is the only control. High effort can spend the whole cap on
+// thinking and write no answer, so the default is medium.
+const EFFORTS = ["low", "medium", "high"];
+const DEFAULT_EFFORT = "medium";
 // AI_PROVIDER picks the provider: groq (default) or anthropic. The page sends model "default", and the server turns that
 // into AI_DEFAULT_MODEL (or the first model on the allowlist), so changing provider is a settings change, not a page change.
 const DEFAULT_MODELS = { groq: "openai/gpt-oss-120b,openai/gpt-oss-20b", anthropic: "claude-sonnet-5-5,claude-opus-5-5" };
@@ -16,6 +23,18 @@ const MAX_SYSTEM_CHARS = 16000;
 
 const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
 
+// AI_MAX_TOKENS: a whole number from 1000 to 8000. Anything else (text, zero, negative, too small, too big) falls back to
+// the default. It never raises the cap above the fixed ceiling.
+export function parseMaxTokens(v) {
+  const n = Number(v);
+  return v !== undefined && v !== "" && Number.isInteger(n) && n >= MIN_MAX_TOKENS && n <= HARD_MAX_TOKENS ? n : DEFAULT_MAX_TOKENS;
+}
+// AI_EFFORT: low, medium or high. Anything else falls back to medium.
+export function parseEffort(v) {
+  const e = String(v === undefined || v === null ? "" : v).trim().toLowerCase();
+  return EFFORTS.includes(e) ? e : DEFAULT_EFFORT;
+}
+
 function settings(env) {
   const provider = String(env.AI_PROVIDER || "groq").toLowerCase() === "anthropic" ? "anthropic" : "groq";
   const list = String(env.AI_MODEL_ALLOWLIST || DEFAULT_MODELS[provider]).split(",").map((s) => s.trim()).filter(Boolean);
@@ -24,6 +43,8 @@ function settings(env) {
     models: new Set(list),
     defaultModel: list.includes(String(env.AI_DEFAULT_MODEL || "")) ? env.AI_DEFAULT_MODEL : list[0],
     maxBody: num(env.AI_MAX_BODY_BYTES, 131072),
+    maxTokens: parseMaxTokens(env.AI_MAX_TOKENS),
+    effort: parseEffort(env.AI_EFFORT),
     dailyCap: num(env.AI_DAILY_CAP, 2000),
     allowedHosts: String(env.ALLOWED_HOSTS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
     live: String(env.SUPPLY_MAP_LIVE || "true").toLowerCase() !== "false",
@@ -63,7 +84,7 @@ async function readBody(req, maxBytes) {
 }
 
 // Build the upstream request from scratch. Unknown fields (tools, tool_choice, stream, temperature, metadata, ...) are dropped.
-export function buildUpstream(body, models, maxBodyChars, defaultModel) {
+export function buildUpstream(body, models, maxBodyChars, defaultModel, { maxTokens = DEFAULT_MAX_TOKENS, effort = DEFAULT_EFFORT } = {}) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "Send a JSON object." };
   const model = body.model === "default" ? defaultModel : body.model;
   if (typeof model !== "string" || !models.has(model)) return { error: "That model is not available." };
@@ -80,7 +101,8 @@ export function buildUpstream(body, models, maxBodyChars, defaultModel) {
   }
   if (messages[0].role !== "user" || messages[messages.length - 1].role !== "user") return { error: "The first and last message must be from the user." };
   if (chars > maxBodyChars) return { error: "The question is too long." };
-  const out = { model, max_tokens: Math.min(num(body.max_tokens, HARD_MAX_TOKENS), HARD_MAX_TOKENS), messages };
+  const cap = Math.min(maxTokens, HARD_MAX_TOKENS);
+  const out = { model, max_tokens: Math.min(num(body.max_tokens, cap), cap), effort, messages };
   if (body.system !== undefined) {
     if (typeof body.system !== "string" || body.system.length > MAX_SYSTEM_CHARS) return { error: "The instructions are not valid." };
     out.system = body.system;
@@ -98,8 +120,8 @@ export function createGroqClient({ apiKey, fetchImpl = fetch, url = GROQ_URL, ti
         max_completion_tokens: p.max_tokens,
         messages: [...(p.system ? [{ role: "system", content: p.system }] : []), ...p.messages],
         stream: false,
-        // These models think before they answer. A low effort keeps the thinking from eating the token cap.
-        ...(p.model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low", include_reasoning: false } : {}),
+        // These models think before they answer. AI_EFFORT (low, medium, high) sets how much, and the thinking is never returned.
+        ...(p.model.startsWith("openai/gpt-oss") ? { reasoning_effort: p.effort || DEFAULT_EFFORT, include_reasoning: false } : {}),
       };
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -137,7 +159,14 @@ export function createAnthropicClient({ apiKey, fetchImpl = fetch, url = ANTHROP
   return {
     async chat(p) {
       if (!apiKey) throw new Error("The AI key is not configured.");
-      const body = { model: p.model, max_tokens: p.max_tokens, messages: p.messages, ...(p.system ? { system: p.system } : {}) };
+      // Sonnet 5.5: omit "thinking" (adaptive by default), set effort in output_config. No budget_tokens, temperature, top_p or top_k.
+      const body = {
+        model: p.model,
+        max_tokens: p.max_tokens,
+        messages: p.messages,
+        ...(p.system ? { system: p.system } : {}),
+        output_config: { effort: p.effort || DEFAULT_EFFORT },
+      };
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), timeoutMs);
       try {
@@ -190,7 +219,7 @@ export function createHandler({ env = process.env, limit = defaultLimit, client,
       body = r.data;
     } catch { fail(res, 400, "That request is not valid."); return done(400); }
 
-    const built = buildUpstream(body, cfg.models, cfg.maxBody, cfg.defaultModel);
+    const built = buildUpstream(body, cfg.models, cfg.maxBody, cfg.defaultModel, { maxTokens: cfg.maxTokens, effort: cfg.effort });
     if (built.error) { fail(res, 400, built.error); return done(400); }
 
     // Daily cost guard across all visitors.
@@ -209,13 +238,21 @@ export function createHandler({ env = process.env, limit = defaultLimit, client,
       const msg = await sdk.chat(built.upstream);
       // Return only text and the stop reason, never the raw upstream body.
       const content = (msg.content || []).filter((b) => b.type === "text" && b.text).map((b) => ({ type: "text", text: b.text }));
-      if (!content.length) throw new Error("The AI provider returned no text.");
+      if (!content.length) throw Object.assign(new Error("The AI provider returned no text."), { noText: true, stopReason: msg.stop_reason || null });
       res.setHeader("Cache-Control", "no-store");
       res.status(200).json({ content, stop_reason: msg.stop_reason || null, model: msg.model || built.upstream.model });
       return done(200, msg.usage, built.upstream.model);
     } catch (e) {
       // Log the reason on the server only. Never send the upstream error, key or stack to the browser.
-      console.error("ai/messages: upstream failed:", e && (e.status || e.name)); // status only: never log the message text
+      // Status, stop reason and "no text" only: never the message text, the prompt or the answer.
+      console.error("ai/messages: upstream failed:", JSON.stringify({
+        status: (e && e.status) || null,
+        stop_reason: (e && e.stopReason) || null,
+        reason: e && e.noText ? "no text" : (e && e.name) || "error",
+        model: built.upstream.model,
+        effort: built.upstream.effort,
+        max_tokens: built.upstream.max_tokens,
+      }));
       if (e && e.status === 429) {
         // Tell the visitor to wait, and say it is the helper that is busy, not their own limit.
         const wait = Math.min(Math.max(Number(e.retryAfter) || 20, 1), 60);

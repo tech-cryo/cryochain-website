@@ -1,7 +1,7 @@
 // Run with: npm test
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLimiter, memoryBackend, clientIp, ipGroup, LIMITS } from "./ratelimit.js";
+import { createLimiter, memoryBackend, redisBackend, clientIp, ipGroup, LIMITS } from "./ratelimit.js";
 
 function fakeRes() {
   const res = { headers: {}, code: 200, body: null };
@@ -78,4 +78,64 @@ test("address helpers", () => {
   assert.equal(clientIp({ headers: { "x-vercel-forwarded-for": "8.8.8.8", "x-forwarded-for": "1.2.3.4" } }), "8.8.8.8");
   assert.equal(ipGroup("2001:db8:1:2:aaaa:bbbb:cccc:dddd"), ipGroup("2001:db8:1:2:1:2:3:4"));
   assert.equal(ipGroup("1.2.3.4"), "1.2.3.4");
+});
+
+// Redis backend (SEN-180). The unit tests use a fake client. The last test runs the real Lua script when REDIS_TEST_URL is set:
+//   docker run -d --rm -p 6390:6379 redis:7-alpine   then   REDIS_TEST_URL=redis://127.0.0.1:6390 npm test
+function fakeRedis(reply) {
+  const calls = [];
+  const client = { on() {}, defineCommand(name) { client.defined = name; }, ccSlidingWindow: async (...a) => { calls.push(a); return reply(a); } };
+  return { client, calls };
+}
+
+test("redisBackend is off without REDIS_URL", () => {
+  assert.equal(redisBackend({}), null);
+  assert.equal(redisBackend({ REDIS_URL: "" }), null);
+});
+
+test("redisBackend sends one prefixed key, the window in ms and the max, and maps the reply", async () => {
+  const { client, calls } = fakeRedis(() => [1, 1234567]);
+  const b = redisBackend({ REDIS_URL: "redis://x" }, { createClient: () => client });
+  assert.deepEqual(await b.check("claude:ip:abc", 10, 60), { success: true, reset: 1234567 });
+  assert.equal(client.defined, "ccSlidingWindow");
+  assert.equal(calls[0][0], "cc:rl:claude:ip:abc");
+  assert.equal(calls[0][1], 60000);
+  assert.equal(calls[0][2], 10);
+  const blocked = redisBackend({ REDIS_URL: "redis://x" }, { createClient: () => fakeRedis(() => [0, 99]).client });
+  assert.deepEqual(await blocked.check("k", 1, 1), { success: false, reset: 99 });
+});
+
+test("redisBackend creates one client and reuses it", async () => {
+  let made = 0;
+  const { client } = fakeRedis(() => [1, 1]);
+  const b = redisBackend({ REDIS_URL: "redis://x" }, { createClient: () => { made++; return client; } });
+  await Promise.all([b.check("a", 5, 60), b.check("b", 5, 60), b.check("c", 5, 60)]);
+  await b.check("d", 5, 60);
+  assert.equal(made, 1);
+});
+
+test("a failing Redis: the AI endpoint fails closed (503), the feeds fail open", async () => {
+  const { client } = fakeRedis(() => { throw new Error("Command timed out"); });
+  const b = redisBackend({ REDIS_URL: "redis://x" }, { createClient: () => client });
+  const limit = createLimiter({ backend: b, log: quiet });
+  const closed = fakeRes();
+  assert.equal(await limit(req("5.5.5.5"), closed, { name: "claude" }), false);
+  assert.equal(closed.code, 503);
+  assert.equal(await limit(req("5.5.5.5"), fakeRes(), { name: "fleet" }), true);
+});
+
+test("the Redis backend limits like the memory one (needs a real Redis, set REDIS_TEST_URL)", { skip: !process.env.REDIS_TEST_URL }, async () => {
+  const b = redisBackend({ REDIS_URL: process.env.REDIS_TEST_URL });
+  const key = "test:" + Date.now() + Math.random();
+  const seq = [];
+  for (let i = 0; i < 12; i++) seq.push((await b.check(key, 10, 60)).success);
+  assert.deepEqual(seq, [...Array(10).fill(true), false, false]);
+  const par = await Promise.all(Array.from({ length: 40 }, () => b.check(key + ":par", 10, 60)));
+  assert.equal(par.filter((r) => r.success).length, 10, "parallel calls cannot slip past the max");
+  const short = key + ":short";
+  for (let i = 0; i < 3; i++) await b.check(short, 3, 1);
+  assert.equal((await b.check(short, 3, 1)).success, false);
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal((await b.check(short, 3, 1)).success, true, "the window slides");
+  await b.close();
 });
