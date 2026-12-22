@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://map.cryochain.co/schema/fleet.v1.json",
+  "title": "CryoChain fleet data, Revision 1.0",
+  "description": "The data object inside a signed fleet envelope. The map drops any field not listed here. Copied unchanged from the client's CryoChain Fleet Plugin, schema/fleet.schema.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "trucks": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/truck" } },
+    "jobs": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/job" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,40}$" },
+    "place": {
+      "type": "object", "additionalProperties": false, "required": ["name", "lat", "lon"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 60 },
+        "country": { "type": "string", "description": "Two letter code or English name" },
+        "region": { "type": "string", "maxLength": 40 },
+        "lat": { "type": "number", "minimum": -5, "maximum": 35 },
+        "lon": { "type": "number", "minimum": -35, "maximum": 30 },
+        "window": { "type": "string", "maxLength": 40 },
+        "eta": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "truck": {
+      "type": "object", "additionalProperties": false, "required": ["id", "status"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "label": { "type": "string", "maxLength": 40 },
+        "type": { "type": "string", "maxLength": 40 },
+        "status": { "enum": ["en_route", "loading", "unloading", "idle", "charging", "maintenance"] },
+        "lat": { "type": ["number", "null"], "minimum": -5, "maximum": 35 },
+        "lon": { "type": ["number", "null"], "minimum": -35, "maximum": 30 },
+        "speed_kph": { "type": ["number", "null"], "minimum": 0, "maximum": 160 },
+        "temp_c": { "type": ["number", "null"], "minimum": -40, "maximum": 40 },
+        "set_point_c": { "type": ["number", "null"], "minimum": -40, "maximum": 40 },
+        "temp_ok": { "type": "boolean" },
+        "battery_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "capacity_tons": { "type": "number", "minimum": 0, "maximum": 60 },
+        "load_tons": { "type": "number", "minimum": 0, "maximum": 60 },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "job": {
+      "type": "object", "additionalProperties": false, "required": ["id", "status", "pickup", "delivery"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "truck_id": { "$ref": "#/$defs/id" },
+        "status": { "enum": ["scheduled", "picked_up", "in_transit", "delivered", "exception"] },
+        "product": { "type": "string", "maxLength": 40, "description": "Catalog product name, local name or product_id" },
+        "category": { "type": "string", "maxLength": 40, "description": "The app's own category name" },
+        "lot_id": { "$ref": "#/$defs/id" },
+        "tons": { "type": "number", "minimum": 0, "maximum": 60 },
+        "kind": { "enum": ["domestic", "export"] },
+        "progress": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "eta": { "type": ["string", "null"], "maxLength": 40 },
+        "temp_range_c": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -40, "maximum": 40 } },
+        "pickup": { "$ref": "#/$defs/place" },
+        "delivery": { "$ref": "#/$defs/place" }
+      }
+    }
+  }
+}

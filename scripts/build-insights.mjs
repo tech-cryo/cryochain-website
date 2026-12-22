@@ -15,13 +15,16 @@ import matter from "gray-matter";
 import { marked } from "marked";
 import sharp from "sharp";
 import { DEFAULT_TZ, validZone, toMoment, showDate } from "./time.mjs";
+import { injectMapKeys } from "./map-keys.mjs";
 
 const ROOT = process.cwd();
 const OUT = path.join(ROOT, "dist");
 const SITE = (process.env.SITE_URL || "https://www.cryochain.co").replace(/\/$/, "");
 const NOW = new Date();
 const SKIP = new Set(["dist", "api", "node_modules", "content", "scripts", ".git", ".github", ".vercel",
-  "package.json", "package-lock.json", "vercel.json", "insights-post-template.html"]);
+  "package.json", "package-lock.json", "vercel.json", "insights-post-template.html",
+  // Not for the public site: internal docs and the env example. (vendor/ is meant to be copied.)
+  "docs", ".env.example"]);
 
 const esc = (s = "") => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const exists = (p) => fs.access(p).then(() => true, () => false);
@@ -346,6 +349,9 @@ async function main() {
     : '<div class="empty-note"><h2>New articles are on the way</h2><p>Check back soon for field notes and plain guides from CryoChain.</p></div>');
   home = between(home, "HOME_TITLE", esc(settings.home_title || "Latest from Insights"));
   await fs.writeFile(path.join(OUT, "index.html"), home);
+
+  const mapPage = path.join(OUT, "supply-map.html");
+  if (await exists(mapPage)) await fs.writeFile(mapPage, injectMapKeys(await fs.readFile(mapPage, "utf8"), process.env.MAP_PUBLIC_KEYS));
 
   // RSS feed and sitemap
   const items = live.slice(0, 30).map((p) => `<item><title>${esc(p.title)}</title><link>${SITE}/insights-${p.slug}.html</link>` +

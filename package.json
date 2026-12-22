@@ -5,11 +5,18 @@
   "description": "CryoChain website with the Insights admin",
   "scripts": {
     "build": "node scripts/build-insights.mjs",
-    "admin:local": "npx decap-server@3.11.3"
+    "admin:local": "npx decap-server@3.11.3",
+    "test": "node --test api/ scripts/verify/"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
+    "@upstash/ratelimit": "2.2.4",
+    "@upstash/redis": "1.41.1",
+    "ajv": "8.20.0",
     "gray-matter": "4.0.3",
+    "ioredis": "6.2.0",
     "marked": "18.0.14",
     "sharp": "0.35.5"
   }

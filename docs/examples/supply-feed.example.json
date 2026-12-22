@@ -1,0 +1,17 @@
+{
+  "lots": [
+    { "product": "Tomato", "country": "GH", "region": "Greater Accra", "grade": "A", "tons": 18.4, "farmers": 11, "harvest": [3, 6], "price_usd_kg": 0.42, "pesticides": null, "organic": null, "lab_tested": null, "certifications": null, "cold_pickup_ready": true, "farm_gps": null, "loss_rate": null },
+    { "product": "Tomato", "country": "GH", "region": "Greater Accra", "grade": "B", "tons": 9.1, "farmers": 7, "harvest": [3, 6], "price_usd_kg": 0.31, "pesticides": null, "organic": null, "lab_tested": null, "certifications": null, "cold_pickup_ready": true, "farm_gps": null, "loss_rate": null },
+    { "product": "Hot Pepper", "country": "GH", "region": "Ashanti", "grade": "A", "tons": 4.6, "farmers": 3, "harvest": [4, 8], "price_usd_kg": 0.88, "pesticides": null, "organic": null, "lab_tested": null, "certifications": null, "cold_pickup_ready": false, "farm_gps": null, "loss_rate": null }
+  ],
+  "regions": [
+    { "country": "GH", "name": "Greater Accra", "lat": 5.8, "lon": -0.1, "farmers": 18, "cold_hubs": 1 },
+    { "country": "GH", "name": "Ashanti", "lat": 6.7, "lon": -1.6, "farmers": 3, "cold_hubs": 0 }
+  ],
+  "hubs": [
+    { "name": "Tema Cold Hub", "country": "GH", "region": "Greater Accra", "lat": 5.6, "lon": 0.0, "capacity_tons": 40, "temp_range": "2 to 8 C", "status": "open" }
+  ],
+  "sample": ["hubs", "need", "briefs"],
+  "source": "CryoChain app",
+  "updated_at": "2026-12-17T09:30:00Z"
+}

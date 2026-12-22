@@ -1,0 +1,11 @@
+{
+  "trucks": [
+    { "id": "t8f3a91c2", "label": "Truck 8F3A", "type": "Refrigerated truck", "status": "en_route", "lat": 6.1, "lon": -0.3, "speed_kph": null, "temp_c": 5.5, "set_point_c": null, "temp_ok": true, "battery_pct": null, "capacity_tons": 3, "load_tons": 2.8, "updated_at": "2026-12-17T09:41:00Z" },
+    { "id": "t21bc07de", "label": "Truck 21BC", "status": "idle", "lat": null, "lon": null, "speed_kph": null, "temp_c": null, "set_point_c": null, "temp_ok": true, "battery_pct": null, "capacity_tons": 1 }
+  ],
+  "jobs": [
+    { "id": "j5d02e77a", "truck_id": "t8f3a91c2", "status": "in_transit", "product": "Tomato", "category": "Vegetables", "tons": 2.8, "kind": "domestic", "progress": null, "eta": null, "temp_range_c": [2, 8],
+      "pickup": { "name": "Eastern", "country": "GH", "lat": 6.1, "lon": -0.3 },
+      "delivery": { "name": "Accra", "country": "GH", "region": "Greater Accra", "lat": 5.6, "lon": -0.2, "eta": "14:30" } }
+  ]
+}
