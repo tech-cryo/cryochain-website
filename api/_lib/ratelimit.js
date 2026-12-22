@@ -1,7 +1,7 @@
 // Shared rate limiter for the public landing endpoints (SEN-157).
 // Every function under api/ calls limit() first. A visitor is counted two ways: by network address and by an
 // anonymous cookie id. If either count is over the limit the request is refused (the stricter result wins).
-// Vercel functions keep no memory between calls, so the counters live in Redis (Upstash).
+// Vercel functions keep no memory between calls, so the counters live in Redis (Upstash, or any Redis through REDIS_URL).
 import crypto from "node:crypto";
 
 // Named presets. Callers may override max and windowSec. failClosed means: refuse when Redis is down.
@@ -82,10 +82,70 @@ export function upstashBackend(env = process.env) {
   };
 }
 
+// Plain Redis backend (SEN-180): ioredis and a Lua sliding window, selected with REDIS_URL. The Lua script runs on the Redis
+// server in one step, so two visitors can never race each other, and it reads the server clock, so function instances with
+// different clocks agree. One shared client per function instance. Short timeouts: a slow or dead Redis fails the call
+// quickly, and limit() then fails closed (the AI endpoint) or open (the feeds), the same as for the Upstash backend.
+// The free Redis Cloud plan has no TLS, so use it for local work and staging only. Production needs a TLS URL (rediss://).
+const SLIDING_WINDOW_LUA = `
+local span = tonumber(ARGV[1])
+local max = tonumber(ARGV[2])
+local t = redis.call('TIME')
+local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, now - span)
+local n = redis.call('ZCARD', KEYS[1])
+if n >= max then
+  local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+  return {0, tonumber(oldest[2]) + span}
+end
+redis.call('ZADD', KEYS[1], now, ARGV[3] .. ':' .. now .. ':' .. n)
+redis.call('PEXPIRE', KEYS[1], span)
+local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+return {1, tonumber(oldest[2]) + span}
+`;
+
+export function redisBackend(env = process.env, { createClient } = {}) {
+  const url = env.REDIS_URL;
+  if (!url) return null;
+  let client;
+  const connect = async () => {
+    if (client) return client;
+    if (createClient) client = createClient(url);
+    else {
+      const { default: Redis } = await import("ioredis");
+      client = new Redis(url, {
+        commandTimeout: 1500,
+        connectTimeout: 2000,
+        maxRetriesPerRequest: 1,
+        retryStrategy: (times) => Math.min(times * 200, 2000),
+        enableAutoPipelining: false,
+      });
+    }
+    // Without a listener an ioredis connection error would crash the function. The failed command reports the problem.
+    client.on("error", () => {});
+    client.defineCommand("ccSlidingWindow", { numberOfKeys: 1, lua: SLIDING_WINDOW_LUA });
+    return client;
+  };
+  return {
+    async check(key, max, windowSec) {
+      const c = await connect();
+      const member = crypto.randomBytes(6).toString("hex");
+      const [ok, reset] = await c.ccSlidingWindow(`cc:rl:${key}`, windowSec * 1000, max, member);
+      return { success: Number(ok) === 1, reset: Number(reset) };
+    },
+    // For tests and scripts: closes the connection so the process can exit. Functions never call this.
+    async close() {
+      if (client && client.disconnect) client.disconnect();
+      client = undefined;
+    },
+  };
+}
+
 let defaultBackend;
 function pickBackend() {
   if (defaultBackend !== undefined) return defaultBackend;
-  defaultBackend = upstashBackend();
+  // REDIS_URL wins when both are set. Otherwise Upstash, then (local development only) memory.
+  defaultBackend = redisBackend() || upstashBackend();
   // Local development only: no Redis variables and not running on Vercel.
   if (!defaultBackend && !process.env.VERCEL) defaultBackend = memoryBackend();
   return defaultBackend;

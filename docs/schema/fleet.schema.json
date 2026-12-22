@@ -49,7 +49,7 @@
         "truck_id": { "$ref": "#/$defs/id" },
         "status": { "enum": ["scheduled", "picked_up", "in_transit", "delivered", "exception"] },
         "product": { "type": "string", "maxLength": 40, "description": "Catalog product name, local name or product_id" },
-        "category": { "enum": ["Fruit", "Vegetables", "Meat", "Eggs", "Dairy", "Tubers", "Nuts"] },
+        "category": { "type": "string", "maxLength": 40, "description": "The app's own category name" },
         "lot_id": { "$ref": "#/$defs/id" },
         "tons": { "type": "number", "minimum": 0, "maximum": 60 },
         "kind": { "enum": ["domestic", "export"] },

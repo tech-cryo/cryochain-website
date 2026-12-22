@@ -27,7 +27,7 @@ Rate limits and the daily AI cap live in Upstash Redis. Details: `docs/map-endpo
 |---|---|---|
 | `MAP_SIGNING_KID` | Vercel, Production | Name of the signing key, for example `k2026-12` |
 | `MAP_SIGNING_PRIVATE_KEY` | Vercel, Production | Private signing key (PEM, one line with `\n` is fine). Never in git or the page |
-| public key | the `KEYS` line in `supply-map.html` | The matching public half, printed by `node scripts/make-keys.mjs <kid>` |
+| `MAP_PUBLIC_KEYS` | Vercel, Production (read at build time) | The matching public half, the JSON printed by `node scripts/make-keys.mjs <kid>`, on one line. The build writes it into `supply-map.html`, so nobody edits the page to change a key |
 | `LANDING_FEED_URL` | Vercel, Production | `https://<project>.supabase.co/functions/v1/landing-feed` |
 | `LANDING_FEED_SECRET` | Vercel, Production **and** Supabase secrets | Same value on both sides. `openssl rand -hex 32` |
 | `MAP_ID_SALT` | Supabase secrets | Salt for the hashed truck and job ids. Keep it stable |
@@ -42,7 +42,7 @@ Rate limits and the daily AI cap live in Upstash Redis. Details: `docs/map-endpo
 | `SUPPLY_MAP_LIVE` | Vercel | `false` is the kill switch (section 4) |
 | `MAP_AUDIENCE_HOST` | Vercel (optional) | Host the signed data is issued for. Default: the request host. It must match what the page sees in `location.host` |
 
-Preview deployments should get separate test values, or none. The page only goes live when `KEYS` holds a key, so a preview without keys stays on sample data.
+Preview deployments should get separate test values, or none. The page only goes live when `MAP_PUBLIC_KEYS` is set for that build, so a preview without it stays on sample data.
 
 ## 3. Switching it on (launch checklist)
 
@@ -56,7 +56,7 @@ Landing side:
 5. Connect the Upstash Redis integration in Vercel.
 6. `node scripts/make-keys.mjs k2026-12`. Paste the private file into Vercel as `MAP_SIGNING_PRIVATE_KEY`, set `MAP_SIGNING_KID`, delete the file.
 7. Set the other variables in section 2 (Production only).
-8. Put the printed public key into the `KEYS` line of `supply-map.html`, merge, deploy.
+8. Set `MAP_PUBLIC_KEYS` in Vercel to the printed public key (one line), then deploy. The build puts it into the page. Do not paste it into `supply-map.html`.
 9. On the deployed page run: `node scripts/verify/privacy-scan.mjs <url>`, `bash scripts/verify/lockdown.sh <url>`, `bash scripts/verify/secret-scan.sh`. Look at the page: supply rows, trucks, the AI panel.
 10. Set a monthly spend limit at the AI provider, and set up the alerts in section 6.
 
@@ -64,7 +64,7 @@ Landing side:
 
 **Switch off the live data and the AI:** set `SUPPLY_MAP_LIVE=false` in Vercel and redeploy (or promote a redeploy). `/api/map/feed`, `/api/map/fleet` and `/api/ai/messages` then answer 503. The page keeps the last data it already has and shows "Data may be out of date" or "Trucks are not available right now"; a visitor who opens it fresh sees the sample data. To bring it back, set it to `true` (or delete it) and redeploy. Tested in unit tests (`api/map/map.test.js`, `api/ai/messages.test.js`). **Test it once on production and write the result on SEN-167.**
 
-**Switch the page back to sample data in one deploy:** change the `KEYS` line in `supply-map.html` to `var KEYS = {};` and deploy. With no key the page never asks for the feeds and shows the sample rows and the sample fleet.
+**Switch the page back to sample data in one deploy:** remove `MAP_PUBLIC_KEYS` in Vercel and redeploy. With no key the page never asks for the feeds and shows the sample rows and the sample fleet.
 
 **Stop only the AI panel:** unset `AI_PROVIDER`'s key (the panel then shows "The AI helper could not answer right now") or set `AI_DAILY_CAP=1`.
 
@@ -92,7 +92,7 @@ The AI log line holds only a time, a hashed visitor, the model, token counts and
 ## 7. Rotating secrets
 
 * **`LANDING_FEED_SECRET`:** make a new value. Set it in Vercel and deploy, then set it in Supabase secrets. Between the two steps the feeds fail with 503 and the page shows its last data. Do it at a quiet time and keep the gap short.
-* **Signing key:** make a new pair (`make-keys.mjs`). Add the new public key to `KEYS` next to the old one (the page accepts several), deploy, wait a week, then switch `MAP_SIGNING_KID` and `MAP_SIGNING_PRIVATE_KEY`. Remove the old public key a week after. Every 90 days.
+* **Signing key:** make a new pair (`make-keys.mjs`). Add the new public key to `MAP_PUBLIC_KEYS` next to the old one (the page accepts several), deploy, wait a week, then switch `MAP_SIGNING_KID` and `MAP_SIGNING_PRIVATE_KEY`. Remove the old public key a week after. Every 90 days.
 * **AI key:** create a new key at the provider, set it in Vercel, deploy, then revoke the old key.
 * **`MAP_ID_SALT`:** do not rotate unless the salt leaks. Changing it changes every public truck and job id for one refresh, which only matters for visitors who are following a truck.
 
@@ -117,3 +117,16 @@ Ask William:
 * Whether the public page should show real truck positions at all (the default is rounded to about 11 km, and idle trucks show no position).
 * The daily AI cap number, and which AI provider.
 * The privacy table in `docs/supply-map-contract.md` (SEN-154), still unconfirmed.
+
+## Run it on your computer
+
+`scripts/dev-server.mjs` serves the built site and mounts the `api/` functions the way Vercel does. It is not deployed.
+
+```
+npm run build
+node --env-file=.env scripts/dev-server.mjs      # then open http://localhost:3000/supply-map.html
+```
+
+* `supply-map.html` is read from the repo root. The server derives the public key from `MAP_SIGNING_PRIVATE_KEY`, so `MAP_PUBLIC_KEYS` is not needed locally. Without a signing key the page stays on sample data.
+* Without `REDIS_URL` or Upstash variables the rate limiter uses memory, which is fine for local work only.
+* To try the real Redis backend, run `docker run -d --rm -p 6390:6379 redis:7-alpine` and set `REDIS_URL=redis://127.0.0.1:6390`.

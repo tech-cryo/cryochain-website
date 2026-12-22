@@ -1,7 +1,7 @@
 // Run with: npm test. The AI provider is mocked, so no key or network is used.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHandler, createGroqClient, createAnthropicClient } from "./messages.js";
+import { createHandler, createGroqClient, createAnthropicClient, parseMaxTokens, parseEffort } from "./messages.js";
 import { createLimiter, memoryBackend } from "../_lib/ratelimit.js";
 
 const HOST = "map.example.com";
@@ -37,13 +37,99 @@ test("answers a normal question and returns only text", async () => {
   assert.equal(calls.length, 1);
 });
 
-test("max_tokens 99999 reaches the provider as 2000; missing becomes 2000", async () => {
+test("max_tokens 99999 reaches the provider as 4000; missing becomes 4000; a smaller ask is kept (SEN-180)", async () => {
   const { handler, calls } = setup();
   await handler(mkReq({ ...good(), max_tokens: 99999 }), fakeRes());
   const b = good(); delete b.max_tokens;
   await handler(mkReq(b, { headers: { "x-vercel-forwarded-for": "2.2.2.2" } }), fakeRes());
-  assert.equal(calls[0].max_tokens, 2000);
-  assert.equal(calls[1].max_tokens, 2000);
+  await handler(mkReq({ ...good(), max_tokens: 1500 }, { headers: { "x-vercel-forwarded-for": "3.3.3.3" } }), fakeRes());
+  assert.equal(calls[0].max_tokens, 4000);
+  assert.equal(calls[1].max_tokens, 4000);
+  assert.equal(calls[2].max_tokens, 1500);
+});
+
+test("AI_MAX_TOKENS sets the cap inside 1000 to 8000", async () => {
+  const { handler, calls } = setup({ env: { AI_MAX_TOKENS: "6000" } });
+  await handler(mkReq({ ...good(), max_tokens: 99999 }), fakeRes());
+  assert.equal(calls[0].max_tokens, 6000);
+});
+
+test("a bad AI_MAX_TOKENS falls back to 4000 and never lifts the 8000 ceiling", async () => {
+  for (const bad of ["abc", "0", "-5", "500", "999", "8001", "99999", "4000.5", "1e9", " "]) {
+    assert.equal(parseMaxTokens(bad), 4000, "value " + JSON.stringify(bad));
+  }
+  assert.equal(parseMaxTokens(undefined), 4000);
+  assert.equal(parseMaxTokens(""), 4000);
+  assert.equal(parseMaxTokens("1000"), 1000);
+  assert.equal(parseMaxTokens("8000"), 8000);
+  const { handler, calls } = setup({ env: { AI_MAX_TOKENS: "99999" } });
+  await handler(mkReq({ ...good(), max_tokens: 99999 }), fakeRes());
+  assert.equal(calls[0].max_tokens, 4000);
+});
+
+test("AI_EFFORT defaults to medium, accepts low, medium or high, and a bad value falls back to medium", async () => {
+  assert.equal(parseEffort(undefined), "medium");
+  assert.equal(parseEffort("HIGH"), "high");
+  assert.equal(parseEffort(" low "), "low");
+  for (const bad of ["max", "xhigh", "", "none", "0", "fast"]) assert.equal(parseEffort(bad), "medium", "value " + JSON.stringify(bad));
+  const a = setup();
+  await a.handler(mkReq(good()), fakeRes());
+  assert.equal(a.calls[0].effort, "medium");
+  const b = setup({ env: { AI_EFFORT: "high" } });
+  await b.handler(mkReq(good()), fakeRes());
+  assert.equal(b.calls[0].effort, "high");
+  const c = setup({ env: { AI_EFFORT: "turbo" } });
+  await c.handler(mkReq(good()), fakeRes());
+  assert.equal(c.calls[0].effort, "medium");
+});
+
+test("the page cannot choose the effort", async () => {
+  const { handler, calls } = setup();
+  await handler(mkReq({ ...good(), effort: "high", output_config: { effort: "high" } }), fakeRes());
+  assert.equal(calls[0].effort, "medium");
+});
+
+test("a reply with no text is a 502; the reason is logged on the server only (SEN-180)", async () => {
+  const errors = [];
+  const orig = console.error; console.error = (...a) => errors.push(a.join(" "));
+  try {
+    const client = { chat: async (p) => ({ content: [], stop_reason: "max_tokens", model: p.model, usage: { input_tokens: 8850, output_tokens: 8000 } }) };
+    const { handler } = setup({ client });
+    const res = fakeRes();
+    await handler(mkReq(good()), res);
+    assert.equal(res.code, 502);
+    const wire = JSON.stringify(res.body);
+    assert.ok(!/max_tokens|no text|thinking|stop_reason/i.test(wire), "nothing about the cause reaches the browser: " + wire);
+    const line = errors.find((e) => e.includes("upstream failed"));
+    assert.ok(line, "the server logs the failure");
+    assert.match(line, /"reason":"no text"/);
+    assert.match(line, /"stop_reason":"max_tokens"/);
+    assert.match(line, /"effort":"medium"/);
+    assert.match(line, /"max_tokens":1500/);
+  } finally { console.error = orig; }
+});
+
+test("an upstream status is logged as a status, not as an error name", async () => {
+  const errors = [];
+  const orig = console.error; console.error = (...a) => errors.push(a.join(" "));
+  try {
+    const client = { chat: async () => { throw Object.assign(new Error("boom"), { status: 500 }); } };
+    const { handler } = setup({ client });
+    const res = fakeRes();
+    await handler(mkReq(good()), res);
+    assert.equal(res.code, 502);
+    assert.match(errors.find((e) => e.includes("upstream failed")), /"status":500/);
+  } finally { console.error = orig; }
+});
+
+test("a cut off answer with text is a 200 that reports max_tokens, so the page shows its shortened note", async () => {
+  const client = { chat: async (p) => ({ content: [{ type: "text", text: "Part of an answer" }], stop_reason: "max_tokens", model: p.model, usage: { input_tokens: 5, output_tokens: 1500 } }) };
+  const { handler } = setup({ client });
+  const res = fakeRes();
+  await handler(mkReq(good()), res);
+  assert.equal(res.code, 200);
+  assert.equal(res.body.stop_reason, "max_tokens");
+  assert.deepEqual(res.body.content, [{ type: "text", text: "Part of an answer" }]);
 });
 
 test("a model not on the allowlist gets 400 and nothing is sent", async () => {
@@ -66,7 +152,7 @@ test("the allowlist can be set with AI_MODEL_ALLOWLIST", async () => {
 test("tools and other extra fields are not forwarded", async () => {
   const { handler, calls } = setup();
   await handler(mkReq({ ...good(), tools: [{ name: "bash" }], tool_choice: { type: "any" }, stream: true, temperature: 1, metadata: { a: 1 } }), fakeRes());
-  assert.deepEqual(Object.keys(calls[0]).sort(), ["max_tokens", "messages", "model", "system"]);
+  assert.deepEqual(Object.keys(calls[0]).sort(), ["effort", "max_tokens", "messages", "model", "system"]);
 });
 
 test("the 11th call in a minute is 429", async () => {
@@ -176,7 +262,7 @@ test("the provider request is built from scratch, with the key only in the heade
   assert.deepEqual(seen.body.messages, [{ role: "system", content: "Be brief." }, { role: "user", content: "Hi" }]);
   assert.equal(seen.body.tools, undefined);
   assert.equal(seen.body.stream, false);
-  assert.equal(seen.body.reasoning_effort, "low");
+  assert.equal(seen.body.reasoning_effort, "medium", "defaults to medium when no effort is passed");
   assert.equal(seen.opts.redirect, "error");
   assert.deepEqual(out.content, [{ type: "text", text: "Answer" }]);
   assert.deepEqual(out.usage, { input_tokens: 7, output_tokens: 3 });
@@ -230,9 +316,29 @@ test("the Anthropic request is built from scratch, with the key only in the head
   assert.equal(seen.opts.headers["x-api-key"], "sk-ant-TESTKEY");
   assert.equal(seen.opts.headers["anthropic-version"], "2023-06-01");
   assert.ok(!seen.opts.body.includes("sk-ant-TESTKEY"));
-  assert.deepEqual(Object.keys(seen.body).sort(), ["max_tokens", "messages", "model", "system"]);
+  assert.deepEqual(Object.keys(seen.body).sort(), ["max_tokens", "messages", "model", "output_config", "system"]);
+  assert.deepEqual(seen.body.output_config, { effort: "medium" });
   assert.deepEqual(out.content, [{ type: "text", text: "Answer" }]);
   assert.deepEqual(out.usage, { input_tokens: 9, output_tokens: 4 });
+});
+
+test("Anthropic gets effort in output_config, and never thinking, budget_tokens, temperature, top_p or top_k (SEN-180)", async () => {
+  const seen = [];
+  const fetchImpl = async (url, opts) => { seen.push(JSON.parse(opts.body)); return { ok: true, json: async () => ({ content: [{ type: "text", text: "A" }], stop_reason: "end_turn" }) }; };
+  const c = createAnthropicClient({ apiKey: "k", fetchImpl });
+  await c.chat({ model: "claude-sonnet-5-5", max_tokens: 4000, effort: "high", messages: [{ role: "user", content: "Hi" }] });
+  await c.chat({ model: "claude-sonnet-5-5", max_tokens: 4000, messages: [{ role: "user", content: "Hi" }] });
+  assert.deepEqual(seen[0].output_config, { effort: "high" });
+  assert.deepEqual(seen[1].output_config, { effort: "medium" });
+  for (const b of seen) for (const k of ["thinking", "budget_tokens", "temperature", "top_p", "top_k"]) assert.equal(b[k], undefined, k);
+});
+
+test("Groq maps the effort to reasoning_effort for the gpt-oss models", async () => {
+  let body;
+  const fetchImpl = async (url, opts) => { body = JSON.parse(opts.body); return { ok: true, json: async () => ({ choices: [{ message: { content: "A" }, finish_reason: "stop" }] }) }; };
+  await createGroqClient({ apiKey: "k", fetchImpl }).chat({ model: MODEL, max_tokens: 4000, effort: "high", messages: [{ role: "user", content: "Hi" }] });
+  assert.equal(body.reasoning_effort, "high");
+  assert.equal(body.include_reasoning, false);
 });
 
 test("an Anthropic 429 carries Retry-After, and a cut off answer is max_tokens", async () => {
