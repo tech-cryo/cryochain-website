@@ -573,7 +573,7 @@ footer a{color:var(--accent)}
 <div class="toast" id="toast" role="status"></div>
 
 <script>
-/* CryoChain edits to the client page. SEN-158: libraries from this site. SEN-163: real supply feed, Sample tags, no data states (search this file for l.nd, SAMPLE_BASE, nv(, smp). SEN-164: real trucks (search for connectFleet, badT, fmtT, FLEET.stale). SEN-167: footer line (updateFooter). SEN-165: AI panel, now served by the Groq bridge (search for askClaude, claudeProblem, claudeWaitFor, claudeNote). */
+/* CryoChain edits to the client page. SEN-158: libraries from this site. SEN-163: real supply feed, Sample tags, no data states (search this file for l.nd, nv(, smp). SEN-164: real trucks (search for connectFleet, badT, fmtT, FLEET.stale). SEN-167: footer line (updateFooter). SEN-165: AI panel, now served by the Groq bridge (search for askClaude, claudeProblem, claudeWaitFor, claudeNote). */
 var KEYS = {}; /* Filled at build time from the MAP_PUBLIC_KEYS env var (the public JSON from scripts/make-keys.mjs, see scripts/map-keys.mjs). Empty means sample data only. */
 window.CRYOCHAIN_CONFIG = {
   libs: { xlsx: "/vendor/xlsx.full.min.js", jspdf: "/vendor/jspdf.umd.min.js" },
@@ -2177,7 +2177,7 @@ function exportPDF(){
 }
 
 /* ---------- CryoChain app plugin ---------- */
-var LIVE={source:null,updated:null}, LISTENERS={}, NEED_LIVE=false, SAMPLE_BASE=null;
+var LIVE={source:null,updated:null}, LISTENERS={}, NEED_LIVE=false;
 function emit(type,payload){
   var msg={source:'cryochain-map',type:type,payload:payload};
   (LISTENERS[type]||[]).forEach(function(fn){try{fn(payload)}catch(e){}});
@@ -2227,7 +2227,7 @@ function loadAppData(d,quiet){
   if(Array.isArray(d.regions))d.regions.forEach(function(g){var c=normCountry(g.country);if(!c||!g.name)return;var k=c+'|'+g.name;if(COUNTRIES[c].regions.indexOf(g.name)<0)COUNTRIES[c].regions.push(g.name);
     if(g.lat!=null&&g.lon!=null)REGION_GEO[k]=[+g.lat,+g.lon];REGION_INFO[k]=g});
   if(Array.isArray(d.hubs))HUBS=d.hubs.map(function(h){var c=normCountry(h.country);return c?{name:h.name||'Cold hub',c:c,region:h.region,lat:h.lat==null?null:+h.lat,lon:h.lon==null?null:+h.lon,capacity_tons:h.capacity_tons,temp_range:h.temp_range,status:h.status}:null}).filter(Boolean);
-  if(Array.isArray(d.lots)){var ok=d.lots.map(normLot).filter(Boolean);notes.push(ok.length+' of '+d.lots.length+' lots loaded');if(ok.length){if(!SAMPLE_BASE)SAMPLE_BASE=LOTS.filter(function(l){return !l.nd});var have={};ok.forEach(function(l){have[l.c+'|'+l.p]=1});var keep=SAMPLE_BASE.filter(function(l){return !have[l.c+'|'+l.p]});keep.forEach(function(l){l.s=true});LOTS=ok.concat(keep);DATA_STATUS=keep.length?'mixed':'live'}}
+  if(Array.isArray(d.lots)){var ok=d.lots.map(normLot).filter(Boolean);notes.push(ok.length+' of '+d.lots.length+' lots loaded');if(ok.length){LOTS=ok;DATA_STATUS='live'}}
   if(d.need&&typeof d.need==='object'){Object.keys(d.need).forEach(function(k){var c=normCountry(k);if(c){NEED[c]=Object.assign({},NEED[c]||{},d.need[k]);NEED_LIVE=true}})}
   if(d.briefs&&typeof d.briefs==='object'){Object.keys(d.briefs).forEach(function(k){var c=normCountry(k),b=d.briefs[k];if(c&&b&&b.facts){var keys=(b.sources||[]).map(function(s,i){var id=c+'app'+i;SRC[id]=[s.title||s.url||'CryoChain app',s.url||''];return id});BRIEFS[c]={tip:b.tip||'',facts:b.facts,food:b.food||'',logistics:b.logistics||[],src:keys}}})}
   LIVE.source=d.source||'the CryoChain app';LIVE.updated=(d.updated_at&&!isNaN(Date.parse(d.updated_at))?new Date(d.updated_at):new Date()).toLocaleString('en-US');LIVE.failed=false;LIVE.loading=false;
